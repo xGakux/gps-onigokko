@@ -98,7 +98,7 @@ export default async (req: Request, context: Context) => {
       )
     );
     const captureRadiusM = Math.round(
-      clampNumber(body.captureRadiusM, 5, 60, Number(room.capture_radius_m))
+      clampNumber(body.captureRadiusM, 5, 80, Number(room.capture_radius_m))
     );
 
     let finalCenterLat = centerLat;
@@ -353,6 +353,53 @@ export default async (req: Request, context: Context) => {
         updated_at = NOW()
       WHERE code = ${code}
     `;
+    return jsonResponse({ ok: true });
+  }
+
+  if (action === "self_capture") {
+    if (room.status !== "playing") {
+      return errorResponse("試合中のみ実行できます", 409);
+    }
+    if (player.role !== "runner" || player.status !== "alive") {
+      return errorResponse("逃走者のみ実行できます", 403);
+    }
+    if (room.mode === "infection") {
+      await db.sql`
+        UPDATE players
+        SET role = 'hunter', status = 'alive', captured_at = NOW(), captured_by = 'self'
+        WHERE id = ${player.id}
+      `;
+    } else {
+      await db.sql`
+        UPDATE players
+        SET status = 'captured', captured_at = NOW(), captured_by = 'self'
+        WHERE id = ${player.id}
+      `;
+    }
+    await insertSystemEvent({
+      roomCode: code,
+      playerId: player.id,
+      playerName: player.name,
+      playerRole: "runner",
+      teamOnly: false,
+      kind: "capture",
+      code: "captured",
+      message:
+        room.mode === "infection"
+          ? `${player.name} が捕まった！${player.name} が鬼になった！`
+          : `${player.name} が捕まった！`,
+      lat: player.lat !== null ? Number(player.lat) : null,
+      lng: player.lng !== null ? Number(player.lng) : null,
+    });
+    const rem = await db.sql<{ cnt: string }>`
+      SELECT COUNT(*)::text AS cnt FROM players WHERE room_code = ${code} AND role = 'runner' AND status = 'alive'
+    `;
+    if (Number(rem[0]?.cnt ?? 0) === 0) {
+      await db.sql`
+        UPDATE rooms SET status = 'finished', winner = 'hunters', finished_at = NOW(), updated_at = NOW()
+        WHERE code = ${code}
+      `;
+    }
     return jsonResponse({ ok: true });
   }
 

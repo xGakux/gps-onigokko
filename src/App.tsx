@@ -365,6 +365,7 @@ export function App() {
         onVirtualTap={handleVirtualTap}
         gpsError={position.error}
         onCapture={handleCapture}
+        onSelfCapture={() => runAction({ action: "self_capture" })}
         onSendCallout={handleSendCallout}
         onEndGame={() => runAction({ action: "end_game" })}
       />

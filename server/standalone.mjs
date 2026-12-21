@@ -377,10 +377,10 @@ function buildSync(room, caller, radar, nowMs) {
       p.status === "alive" &&
       actualDist !== null
     ) {
-      if (caller.role === "hunter" && p.role === "runner" && actualDist <= 40) {
+      if (caller.role === "hunter" && p.role === "runner" && actualDist <= 80) {
         nearestRunnerM = nearestRunnerM === null ? actualDist : Math.min(nearestRunnerM, actualDist);
       }
-      if (caller.role === "runner" && p.role === "hunter" && actualDist <= 50) {
+      if (caller.role === "runner" && p.role === "hunter" && actualDist <= 60) {
         nearestHunterM = nearestHunterM === null ? actualDist : Math.min(nearestHunterM, actualDist);
       }
     }
@@ -393,18 +393,22 @@ function buildSync(room, caller, radar, nowMs) {
       if (
         radar.isRevealActive ||
         p.outOfZone ||
-        (actualDist !== null && actualDist <= room.captureRadiusM + 8)
+        (actualDist !== null && actualDist <= room.captureRadiusM + 10)
       ) {
         isVisible = true;
       } else if (p.lastRevealedLat !== null && p.lastRevealedLng !== null) {
         isGhost = true;
       }
     } else if (caller.role === "runner" && p.role === "hunter") {
-      if (radar.isRevealActive || (actualDist !== null && actualDist <= 30)) {
+      if (radar.isRevealActive || (actualDist !== null && actualDist <= 35)) {
         isVisible = true;
       }
     }
 
+    const gpsTolerance = Math.min(
+      12,
+      Math.round(((caller.accuracy ?? 0) + (p.accuracy ?? 0)) / 4)
+    );
     const canCapture =
       room.status === "playing" &&
       !radar.inHeadStart &&
@@ -413,7 +417,7 @@ function buildSync(room, caller, radar, nowMs) {
       p.role === "runner" &&
       p.status === "alive" &&
       actualDist !== null &&
-      actualDist <= room.captureRadiusM;
+      actualDist <= room.captureRadiusM + gpsTolerance;
 
     return {
       id: p.id,
@@ -561,7 +565,7 @@ async function handleApi(req, res, pathname) {
       shrinkStartSec: Math.round(
         clampNumber(body.shrinkStartSec, 0, Math.max(0, durationSec - 30), 60)
       ),
-      captureRadiusM: Math.round(clampNumber(body.captureRadiusM, 5, 60, 18)),
+      captureRadiusM: Math.round(clampNumber(body.captureRadiusM, 5, 80, 25)),
       startedAt: null,
       endsAt: null,
       finishedAt: null,
@@ -691,7 +695,7 @@ async function handleApi(req, res, pathname) {
       room.shrinkStartSec = Math.round(
         clampNumber(body.shrinkStartSec, 0, Math.max(0, room.durationSec - 20), room.shrinkStartSec)
       );
-      room.captureRadiusM = Math.round(clampNumber(body.captureRadiusM, 5, 60, room.captureRadiusM));
+      room.captureRadiusM = Math.round(clampNumber(body.captureRadiusM, 5, 80, room.captureRadiusM));
 
       // Always keep the host's real location inside the play zone
       ensureHostInsideZone(room, player);
@@ -862,6 +866,49 @@ async function handleApi(req, res, pathname) {
       return sendJson(res, { ok: true });
     }
 
+    if (action === "self_capture") {
+      if (room.status !== "playing") {
+        return sendJson(res, { error: "試合中のみ実行できます" }, 409);
+      }
+      if (player.role !== "runner" || player.status !== "alive") {
+        return sendJson(res, { error: "逃走者のみ実行できます" }, 403);
+      }
+      const nowMs = Date.now();
+      if (room.mode === "infection") {
+        player.role = "hunter";
+        player.status = "alive";
+      } else {
+        player.status = "captured";
+      }
+      player.capturedAt = new Date(nowMs).toISOString();
+      player.capturedBy = "self";
+      room.callouts.push({
+        id: nextCalloutId++,
+        playerId: player.id,
+        playerName: player.name,
+        playerRole: "runner",
+        teamOnly: false,
+        kind: "capture",
+        code: "captured",
+        message:
+          room.mode === "infection"
+            ? `${player.name} が捕まった！${player.name} が鬼になった！`
+            : `${player.name} が捕まった！`,
+        lat: player.lat,
+        lng: player.lng,
+        createdAt: new Date(nowMs).toISOString(),
+      });
+      const remainingRunners = room.players.filter(
+        (p) => p.role === "runner" && p.status === "alive"
+      ).length;
+      if (remainingRunners === 0) {
+        room.status = "finished";
+        room.winner = "hunters";
+        room.finishedAt = new Date(nowMs).toISOString();
+      }
+      return sendJson(res, { ok: true, remainingRunners });
+    }
+
     if (action === "leave") {
       room.players = room.players.filter((p) => p.id !== player.id);
       const humans = room.players.filter((p) => !p.isBot);
@@ -951,7 +998,11 @@ async function handleApi(req, res, pathname) {
       return sendJson(res, { error: "GPS位置情報が取得できていません" }, 409);
     }
     const dist = distanceMeters(player.lat, player.lng, target.lat, target.lng);
-    if (dist > room.captureRadiusM + 4) {
+    const gpsTolerance = Math.min(
+      15,
+      Math.round(((player.accuracy ?? 0) + (target.accuracy ?? 0)) / 4)
+    );
+    if (dist > room.captureRadiusM + Math.max(5, gpsTolerance)) {
       return sendJson(
         res,
         { error: `対象まで約${Math.round(dist)}m離れています（${room.captureRadiusM}m以内で確保可能）` },

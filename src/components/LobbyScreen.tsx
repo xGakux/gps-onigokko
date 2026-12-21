@@ -465,7 +465,7 @@ export function LobbyScreen({
             <div className="setting-row">
               <span>捕獲可能距離（GPS判定）</span>
               <div className="chip-row">
-                {[10, 18, 25, 35].map((m) => (
+                {[15, 25, 35, 50].map((m) => (
                   <button
                     key={m}
                     type="button"

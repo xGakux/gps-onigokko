@@ -152,6 +152,7 @@ export async function sendRoomAction(
     | { action: "start_game" }
     | { action: "end_game" }
     | { action: "reset_lobby" }
+    | { action: "self_capture" }
     | { action: "leave" }
 ): Promise<{ ok: boolean }> {
   return requestJson<{ ok: boolean }>(

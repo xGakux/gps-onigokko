@@ -378,11 +378,11 @@ export async function buildSyncResponse(
       status === "alive" &&
       actualDist !== null
     ) {
-      if (callerRole === "hunter" && role === "runner" && actualDist <= 40) {
+      if (callerRole === "hunter" && role === "runner" && actualDist <= 80) {
         nearestRunnerM =
           nearestRunnerM === null ? actualDist : Math.min(nearestRunnerM, actualDist);
       }
-      if (callerRole === "runner" && role === "hunter" && actualDist <= 50) {
+      if (callerRole === "runner" && role === "hunter" && actualDist <= 60) {
         nearestHunterM =
           nearestHunterM === null ? actualDist : Math.min(nearestHunterM, actualDist);
       }
@@ -395,26 +395,30 @@ export async function buildSyncResponse(
     if (isSelf || isSpectator || isTeammate) {
       isVisible = true;
     } else if (callerRole === "hunter" && role === "runner") {
-      // Hunters see runners live during reveal windows, when runner is out-of-zone, or within close sight (<= captureRadiusM + 8m)
+      // Hunters see runners live during reveal windows, when runner is out-of-zone, or within close sight
       if (
         radar.isRevealActive ||
         p.out_of_zone ||
-        (actualDist !== null && actualDist <= room.captureRadiusM + 8)
+        (actualDist !== null && actualDist <= room.captureRadiusM + 10)
       ) {
         isVisible = true;
       } else if (p.last_revealed_lat !== null && p.last_revealed_lng !== null) {
         isGhost = true;
       }
     } else if (callerRole === "runner" && role === "hunter") {
-      // Runners see hunters only during reveal windows or if hunter is within 30m (line-of-sight danger!)
+      // Runners see hunters only during reveal windows or if hunter is within 35m (line-of-sight danger!)
       if (
         radar.isRevealActive ||
-        (actualDist !== null && actualDist <= 30)
+        (actualDist !== null && actualDist <= 35)
       ) {
         isVisible = true;
       }
     }
 
+    const gpsTolerance = Math.min(
+      12,
+      Math.round(((Number(caller.accuracy ?? 0)) + (Number(p.accuracy ?? 0))) / 4)
+    );
     const canCapture =
       room.status === "playing" &&
       !radar.inHeadStart &&
@@ -423,7 +427,7 @@ export async function buildSyncResponse(
       role === "runner" &&
       status === "alive" &&
       actualDist !== null &&
-      actualDist <= room.captureRadiusM;
+      actualDist <= room.captureRadiusM + gpsTolerance;
 
     const exposedLat = isVisible
       ? p.lat !== null

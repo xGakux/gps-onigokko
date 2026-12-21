@@ -33,6 +33,7 @@ interface GameScreenProps {
   onVirtualTap: (lat: number, lng: number) => void;
   gpsError: string | null;
   onCapture: (targetPlayerId: string) => Promise<void>;
+  onSelfCapture: () => Promise<void>;
   onSendCallout: (code: CalloutCode) => Promise<void>;
   onEndGame: () => Promise<void>;
 }
@@ -47,6 +48,7 @@ export function GameScreen({
   onVirtualTap,
   gpsError,
   onCapture,
+  onSelfCapture,
   onSendCallout,
   onEndGame,
 }: GameScreenProps) {
@@ -397,25 +399,77 @@ export function GameScreen({
 
       {/* Bottom One-Thumb Action Dock */}
       <div className="hud-bottom">
-        {/* Big Capture Action Buttons when in range */}
-        {capturableTargets.length > 0 && (
+        {/* Always-visible Capture Dock for Hunters */}
+        {me.role === "hunter" && me.status === "alive" && (
           <div className="capture-stack">
-            {capturableTargets.map((target) => (
+            {capturableTargets.length > 0 ? (
+              capturableTargets.map((target) => (
+                <button
+                  key={target.id}
+                  type="button"
+                  className="btn-capture-pulse"
+                  disabled={capturingId === target.id}
+                  onClick={() => void handlePressCapture(target.id)}
+                >
+                  <span className="capture-main">
+                    🚨 確保する！ {target.name}
+                  </span>
+                  <span className="capture-dist">
+                    距離 約{target.distanceFromMeM ?? 0}m
+                  </span>
+                </button>
+              ))
+            ) : (
               <button
-                key={target.id}
                 type="button"
-                className="btn-capture-pulse"
-                disabled={capturingId === target.id}
-                onClick={() => void handlePressCapture(target.id)}
+                className="btn-capture-standby"
+                disabled
               >
-                <span className="capture-main">
-                  🚨 確保する！ {target.name}
+                <span className="capture-standby-main">
+                  {liveRadar.inHeadStart
+                    ? `⏳ 逃走猶予中（あと ${Math.ceil(liveRadar.headStartRemainingSec)}秒 で確保解禁）`
+                    : `🎯 確保（逃走者の ${room.captureRadiusM}m 以内で有効）`}
                 </span>
-                <span className="capture-dist">
-                  距離 約{target.distanceFromMeM ?? 0}m
-                </span>
+                {!liveRadar.inHeadStart && nearestRunnerM !== null && (
+                  <span className="capture-dist">最寄り 約{nearestRunnerM}m</span>
+                )}
               </button>
-            ))}
+            )}
+          </div>
+        )}
+
+        {/* Runner Self-Report Captured Button (useful if physically tagged during GPS drift) */}
+        {me.role === "runner" && me.status === "alive" && !liveRadar.inHeadStart && (
+          <div className="capture-stack">
+            <button
+              type="button"
+              className="btn-self-captured"
+              disabled={capturingId === "self"}
+              onClick={async () => {
+                if (
+                  !window.confirm(
+                    room.mode === "infection"
+                      ? "鬼に捕まりましたか？（増え鬼モードのため鬼チームに切り替わります）"
+                      : "鬼に捕まりましたか？（観戦モードに切り替わります）"
+                  )
+                ) {
+                  return;
+                }
+                setCapturingId("self");
+                setActionError(null);
+                try {
+                  await onSelfCapture();
+                } catch (err) {
+                  setActionError(
+                    err instanceof Error ? err.message : "処理に失敗しました"
+                  );
+                } finally {
+                  setCapturingId(null);
+                }
+              }}
+            >
+              🏳️ 鬼に捕まった（自己申告）
+            </button>
           </div>
         )}
 
