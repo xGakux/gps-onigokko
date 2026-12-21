@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { distanceMeters } from "../shared/geo.ts";
 import type { CalloutItem, PublicPlayer, RadarState, RoomState } from "../shared/types.ts";
 
 export type MapTheme = "dark" | "outdoor";
@@ -27,16 +28,8 @@ function escapeHtml(text: string): string {
     .replaceAll("'", "&#39;");
 }
 
-const TILE_URLS: Record<MapTheme, { url: string; attribution: string }> = {
-  dark: {
-    url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-    attribution: "&copy; OpenStreetMap &copy; CARTO",
-  },
-  outdoor: {
-    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-    attribution: "&copy; OpenStreetMap contributors",
-  },
-};
+const OSM_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const OSM_ATTRIBUTION = "&copy; OpenStreetMap contributors";
 
 export function GameMap({
   mode,
@@ -52,7 +45,6 @@ export function GameMap({
 }: GameMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const tileRef = useRef<L.TileLayer | null>(null);
   const safeCircleRef = useRef<L.Circle | null>(null);
   const minCircleRef = useRef<L.Circle | null>(null);
   const captureCircleRef = useRef<L.Circle | null>(null);
@@ -60,11 +52,11 @@ export function GameMap({
   const markerLayerRef = useRef<L.LayerGroup | null>(null);
   const pingLayerRef = useRef<L.LayerGroup | null>(null);
   const onMapTapRef = useRef(onMapTap);
-  const didInitialFitRef = useRef(false);
+  const lastFittedCenterRef = useRef<{ lat: number; lng: number } | null>(null);
 
   onMapTapRef.current = onMapTap;
 
-  // Initialize Leaflet map once
+  // Initialize Leaflet map once with reliable OpenStreetMap tiles (dark mode uses instant CSS filter on tile pane)
   useEffect(() => {
     const el = containerRef.current;
     if (!el || mapRef.current) return;
@@ -76,9 +68,8 @@ export function GameMap({
       attributionControl: true,
     });
 
-    const tileCfg = TILE_URLS[mapTheme];
-    tileRef.current = L.tileLayer(tileCfg.url, {
-      attribution: tileCfg.attribution,
+    L.tileLayer(OSM_TILE_URL, {
+      attribution: OSM_ATTRIBUTION,
       maxZoom: 19,
     }).addTo(map);
 
@@ -132,32 +123,17 @@ export function GameMap({
     return () => {
       map.remove();
       mapRef.current = null;
-      tileRef.current = null;
       safeCircleRef.current = null;
       minCircleRef.current = null;
       captureCircleRef.current = null;
       accuracyCircleRef.current = null;
       markerLayerRef.current = null;
       pingLayerRef.current = null;
-      didInitialFitRef.current = false;
+      lastFittedCenterRef.current = null;
     };
   }, []);
 
-  // Switch tile layer when theme changes
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    if (tileRef.current) {
-      map.removeLayer(tileRef.current);
-    }
-    const tileCfg = TILE_URLS[mapTheme];
-    tileRef.current = L.tileLayer(tileCfg.url, {
-      attribution: tileCfg.attribution,
-      maxZoom: 19,
-    }).addTo(map);
-  }, [mapTheme]);
-
-  // Update zone circles & initial bounds fit
+  // Update zone circles & auto-refit when center jumps (e.g. GPS auto-lock)
   useEffect(() => {
     const map = mapRef.current;
     const safeCircle = safeCircleRef.current;
@@ -178,8 +154,14 @@ export function GameMap({
     minCircle.setLatLng(center);
     minCircle.setRadius(room.minRadiusM);
 
-    if (!didInitialFitRef.current) {
-      didInitialFitRef.current = true;
+    const prev = lastFittedCenterRef.current;
+    const jumpedFar =
+      !prev ||
+      (mode === "lobby" &&
+        distanceMeters(prev.lat, prev.lng, room.centerLat, room.centerLng) > 250);
+
+    if (jumpedFar) {
+      lastFittedCenterRef.current = { lat: room.centerLat, lng: room.centerLng };
       try {
         map.fitBounds(safeCircle.getBounds().pad(0.2));
       } catch {
@@ -201,14 +183,16 @@ export function GameMap({
     if (recenterSignal === 0) return;
     const map = mapRef.current;
     if (!map) return;
-    if (me.lat !== null && me.lng !== null) {
+    if (mode === "lobby") {
+      map.flyTo([room.centerLat, room.centerLng], 16, { duration: 0.45 });
+    } else if (me.lat !== null && me.lng !== null) {
       map.flyTo([me.lat, me.lng], Math.max(map.getZoom(), 17), {
         duration: 0.45,
       });
     } else {
       map.flyTo([room.centerLat, room.centerLng], 16, { duration: 0.45 });
     }
-  }, [recenterSignal, me.lat, me.lng, room.centerLat, room.centerLng]);
+  }, [mode, recenterSignal, me.lat, me.lng, room.centerLat, room.centerLng]);
 
   // Render player markers, self accuracy & capture ring
   useEffect(() => {
@@ -358,7 +342,7 @@ export function GameMap({
   return (
     <div
       ref={containerRef}
-      className={`game-map-canvas ${virtualMode ? "cursor-crosshair" : ""}`}
+      className={`game-map-canvas map-theme-${mapTheme} ${virtualMode ? "cursor-crosshair" : ""}`}
     />
   );
 }

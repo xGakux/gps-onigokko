@@ -9,6 +9,7 @@ interface HomeScreenProps {
   gpsError: string | null;
   busy: boolean;
   error: string | null;
+  onRequestGps: () => Promise<unknown>;
   onCreateRoom: (params: {
     playerName: string;
     mode: GameMode;
@@ -25,6 +26,7 @@ export function HomeScreen({
   gpsError,
   busy,
   error,
+  onRequestGps,
   onCreateRoom,
   onJoinRoom,
 }: HomeScreenProps) {
@@ -73,16 +75,21 @@ export function HomeScreen({
           街や公園がフィールドになる。定期位置バレ×エリア縮小×増え鬼×定型無線。
         </p>
 
-        <div className={`gps-pill ${gpsReady ? "ok" : "warn"}`}>
+        <button
+          type="button"
+          className={`gps-pill ${gpsReady ? "ok" : "warn"}`}
+          onClick={() => void onRequestGps()}
+          style={{ cursor: "pointer" }}
+        >
           <Compass size={15} />
           <span>
             {gpsReady
               ? "GPS測位OK（現在地を自動反映）"
               : gpsError
-              ? "GPS未取得（室内でも仮想GPSでプレイ可能）"
-              : "GPS測位中..."}
+              ? "タップして位置情報を許可／再取得"
+              : "現在地を取得中...（タップで再取得）"}
           </span>
-        </div>
+        </button>
       </div>
 
       <div className="card home-card">

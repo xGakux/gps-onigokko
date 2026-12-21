@@ -51,11 +51,13 @@ export function App() {
     setVirtualMode,
     setVirtualCoords,
     rawGps,
+    requestNow,
   } = useGeolocation(true);
 
   const geoRef = useRef(position);
   geoRef.current = position;
   const prevStatusRef = useRef<string | null>(null);
+  const autoCenteredRoomRef = useRef<string | null>(null);
 
   const performSync = useCallback(async (creds: SessionCredentials) => {
     const g = geoRef.current;
@@ -115,6 +117,32 @@ export function App() {
     };
   }, [session, performSync]);
 
+  // Auto-snap lobby center from fallback Tokyo coords to host's real GPS as soon as GPS locks
+  useEffect(() => {
+    if (!session || !sync) return;
+    if (sync.room.status !== "lobby") return;
+    if (sync.room.hostPlayerId !== sync.me.id) return;
+    if (rawGps.lat === null || rawGps.lng === null) return;
+    if (autoCenteredRoomRef.current === sync.room.code) return;
+
+    const isDefaultFallback =
+      Math.abs(sync.room.centerLat - 35.6717) < 0.0005 &&
+      Math.abs(sync.room.centerLng - 139.6949) < 0.0005;
+
+    if (isDefaultFallback) {
+      autoCenteredRoomRef.current = sync.room.code;
+      void sendRoomAction(session, {
+        action: "update_settings",
+        centerLat: rawGps.lat,
+        centerLng: rawGps.lng,
+      })
+        .then(() => performSync(session))
+        .catch(() => {});
+    } else {
+      autoCenteredRoomRef.current = sync.room.code;
+    }
+  }, [session, sync, rawGps.lat, rawGps.lng, performSync]);
+
   const handleCreateRoom = async (params: {
     playerName: string;
     mode: GameMode;
@@ -125,11 +153,25 @@ export function App() {
     setError(null);
     try {
       saveNickname(params.playerName);
+      let lat = position.lat;
+      let lng = position.lng;
+      if (lat === null || lng === null) {
+        const fresh = await requestNow();
+        if (fresh) {
+          lat = fresh.lat;
+          lng = fresh.lng;
+        }
+      }
       const creds = await createRoom({
         ...params,
-        centerLat: position.lat ?? undefined,
-        centerLng: position.lng ?? undefined,
+        centerLat: lat ?? undefined,
+        centerLng: lng ?? undefined,
       });
+      if (lat !== null && lng !== null) {
+        autoCenteredRoomRef.current = creds.roomCode;
+      } else {
+        autoCenteredRoomRef.current = null;
+      }
       saveSession(creds);
       setSession(creds);
       if (typeof window !== "undefined") {
@@ -150,11 +192,20 @@ export function App() {
     setError(null);
     try {
       saveNickname(params.playerName);
+      let lat = position.lat;
+      let lng = position.lng;
+      if (lat === null || lng === null) {
+        const fresh = await requestNow();
+        if (fresh) {
+          lat = fresh.lat;
+          lng = fresh.lng;
+        }
+      }
       const creds = await joinRoom({
         roomCode: params.roomCode,
         playerName: params.playerName,
-        lat: position.lat ?? undefined,
-        lng: position.lng ?? undefined,
+        lat: lat ?? undefined,
+        lng: lng ?? undefined,
       });
       saveSession(creds);
       setSession(creds);
@@ -238,6 +289,7 @@ export function App() {
         gpsError={rawGps.error}
         busy={busy}
         error={error}
+        onRequestGps={requestNow}
         onCreateRoom={handleCreateRoom}
         onJoinRoom={handleJoinRoom}
       />
@@ -275,11 +327,15 @@ export function App() {
         mapTheme={mapTheme}
         onToggleMapTheme={handleToggleMapTheme}
         gpsCoords={{ lat: rawGps.lat, lng: rawGps.lng }}
+        onRequestGps={requestNow}
         busy={busy}
         error={error}
-        onUpdateSettings={(patch: Partial<RoomSettings>) =>
-          runAction({ action: "update_settings", ...patch })
-        }
+        onUpdateSettings={(patch: Partial<RoomSettings>) => {
+          if (patch.centerLat !== undefined) {
+            autoCenteredRoomRef.current = sync.room.code;
+          }
+          return runAction({ action: "update_settings", ...patch });
+        }}
         onSetRole={(targetPlayerId: string, role: PlayerRole) =>
           runAction({ action: "set_role", targetPlayerId, role })
         }

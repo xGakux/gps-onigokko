@@ -25,6 +25,7 @@ interface LobbyScreenProps {
   mapTheme: MapTheme;
   onToggleMapTheme: () => void;
   gpsCoords: { lat: number | null; lng: number | null };
+  onRequestGps: () => Promise<{ lat: number; lng: number } | null>;
   busy: boolean;
   error: string | null;
   onUpdateSettings: (patch: Partial<RoomSettings>) => Promise<void>;
@@ -40,6 +41,7 @@ export function LobbyScreen({
   mapTheme,
   onToggleMapTheme,
   gpsCoords,
+  onRequestGps,
   busy,
   error,
   onUpdateSettings,
@@ -148,16 +150,27 @@ export function LobbyScreen({
             >
               <MapIcon size={14} /> {mapTheme === "dark" ? "標準" : "ダーク"}
             </button>
-            {isHost && gpsCoords.lat !== null && gpsCoords.lng !== null && (
+            {isHost && (
               <button
                 type="button"
                 className="mini-btn"
-                onClick={() => {
-                  void onUpdateSettings({
-                    centerLat: gpsCoords.lat!,
-                    centerLng: gpsCoords.lng!,
-                  });
-                  setRecenterSignal((n) => n + 1);
+                onClick={async () => {
+                  let lat = gpsCoords.lat;
+                  let lng = gpsCoords.lng;
+                  if (lat === null || lng === null) {
+                    const fix = await onRequestGps();
+                    if (fix) {
+                      lat = fix.lat;
+                      lng = fix.lng;
+                    }
+                  }
+                  if (lat !== null && lng !== null) {
+                    await onUpdateSettings({
+                      centerLat: lat,
+                      centerLng: lng,
+                    });
+                    setRecenterSignal((n) => n + 1);
+                  }
                 }}
               >
                 <Crosshair size={14} /> 現在地へ
