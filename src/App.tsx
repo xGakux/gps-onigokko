@@ -37,6 +37,9 @@ export function App() {
   const [session, setSession] = useState<SessionCredentials | null>(() =>
     loadSavedSession()
   );
+  const [gpsEnabled, setGpsEnabled] = useState<boolean>(
+    () => loadSavedSession() !== null
+  );
   const [sync, setSync] = useState<SyncResponse | null>(null);
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [mapTheme, setMapTheme] = useState<MapTheme>("dark");
@@ -52,7 +55,7 @@ export function App() {
     setVirtualCoords,
     rawGps,
     requestNow,
-  } = useGeolocation(true);
+  } = useGeolocation(gpsEnabled);
 
   const geoRef = useRef(position);
   geoRef.current = position;
@@ -162,6 +165,7 @@ export function App() {
           lng = fresh.lng;
         }
       }
+      setGpsEnabled(true);
       const creds = await createRoom({
         ...params,
         centerLat: lat ?? undefined,
@@ -201,6 +205,7 @@ export function App() {
           lng = fresh.lng;
         }
       }
+      setGpsEnabled(true);
       const creds = await joinRoom({
         roomCode: params.roomCode,
         playerName: params.playerName,
@@ -289,7 +294,6 @@ export function App() {
         gpsError={rawGps.error}
         busy={busy}
         error={error}
-        onRequestGps={requestNow}
         onCreateRoom={handleCreateRoom}
         onJoinRoom={handleJoinRoom}
       />

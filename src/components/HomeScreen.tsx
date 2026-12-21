@@ -9,7 +9,6 @@ interface HomeScreenProps {
   gpsError: string | null;
   busy: boolean;
   error: string | null;
-  onRequestGps: () => Promise<unknown>;
   onCreateRoom: (params: {
     playerName: string;
     mode: GameMode;
@@ -26,7 +25,6 @@ export function HomeScreen({
   gpsError,
   busy,
   error,
-  onRequestGps,
   onCreateRoom,
   onJoinRoom,
 }: HomeScreenProps) {
@@ -75,21 +73,16 @@ export function HomeScreen({
           街や公園がフィールドになる。定期位置バレ×エリア縮小×増え鬼×定型無線。
         </p>
 
-        <button
-          type="button"
-          className={`gps-pill ${gpsReady ? "ok" : "warn"}`}
-          onClick={() => void onRequestGps()}
-          style={{ cursor: "pointer" }}
-        >
+        <div className={`gps-pill ${gpsReady ? "ok" : "warn"}`}>
           <Compass size={15} />
           <span>
             {gpsReady
               ? "GPS測位OK（現在地を自動反映）"
               : gpsError
-              ? "タップして位置情報を許可／再取得"
-              : "現在地を取得中...（タップで再取得）"}
+              ? gpsError
+              : "ルーム作成・参加時に位置情報の許可を求めます"}
           </span>
-        </button>
+        </div>
       </div>
 
       <div className="card home-card">
@@ -190,7 +183,7 @@ export function HomeScreen({
             {error && <div className="error-box">{error}</div>}
 
             <button type="submit" className="btn btn-primary btn-lg" disabled={busy}>
-              {busy ? "ルーム作成中..." : "ルームを作成する"}
+              {busy ? "位置情報を取得して作成中..." : "ルームを作成する"}
             </button>
           </form>
         ) : (
@@ -220,7 +213,7 @@ export function HomeScreen({
               className="btn btn-cyan btn-lg"
               disabled={busy || joinCode.trim().length < 4}
             >
-              {busy ? "参加中..." : "このルームに参加する"}
+              {busy ? "位置情報を取得して参加中..." : "このルームに参加する"}
             </button>
           </form>
         )}
