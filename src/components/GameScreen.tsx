@@ -113,10 +113,17 @@ export function GameScreen({
       }
       const timer = window.setTimeout(() => {
         setActiveToast((curr) => (curr?.id === newest.id ? null : curr));
-      }, 5500);
+      }, 3500);
       return () => window.clearTimeout(timer);
     }
   }, [callouts, me.id]);
+
+  // Auto-clear action error after 3.5s so it doesn't linger over the map
+  useEffect(() => {
+    if (!actionError) return;
+    const t = window.setTimeout(() => setActionError(null), 3500);
+    return () => window.clearTimeout(t);
+  }, [actionError]);
 
   const aliveHunters = players.filter(
     (p) => p.role === "hunter" && p.status === "alive"
@@ -164,6 +171,61 @@ export function GameScreen({
     }
   };
 
+  const modeLabel =
+    room.mode === "swap"
+      ? "交代鬼"
+      : room.mode === "infection"
+      ? "増え鬼"
+      : "ノーマル";
+
+  // Show at most ONE compact notification banner at a time so the map stays unobstructed
+  const singleBanner = (() => {
+    if (actionError) {
+      return {
+        kind: "danger" as const,
+        text: actionError,
+        onDismiss: () => setActionError(null),
+      };
+    }
+    if (me.outOfZone && me.status === "alive") {
+      return {
+        kind: "danger" as const,
+        text:
+          me.role === "runner"
+            ? "⚠️ エリア外！安全エリアに戻ってください（鬼に公開中）"
+            : "⚠️ エリア外です！安全エリアに戻ってください",
+        onDismiss: undefined,
+      };
+    }
+    if (activeToast) {
+      return {
+        kind: activeToast.kind === "capture" ? ("capture" as const) : ("toast" as const),
+        text:
+          activeToast.kind === "capture"
+            ? activeToast.message
+            : `[無線] ${activeToast.playerName}: ${activeToast.message}`,
+        onDismiss: () => setActiveToast(null),
+      };
+    }
+    if (virtualMode) {
+      return {
+        kind: "virtual" as const,
+        text: "🎮 仮想GPS中：地図タップで移動",
+        onDismiss: undefined,
+      };
+    }
+    if (gpsError) {
+      return {
+        kind: "warn" as const,
+        text: gpsError,
+        onDismiss: undefined,
+      };
+    }
+    return null;
+  })();
+
+  const captureCooldownSec = me.captureCooldownSec ?? 0;
+
   return (
     <div className="game-screen">
       {/* Fullscreen Tactical Map */}
@@ -180,35 +242,10 @@ export function GameScreen({
         onMapTap={virtualMode ? onVirtualTap : undefined}
       />
 
-      {/* Top HUD Overlay */}
+      {/* Compact Top HUD Overlay (single card + at most 1 notification line) */}
       <div className="hud-top">
-        <div className="hud-main-bar">
-          <div className={`role-chip ${me.status === "captured" ? "captured" : me.role}`}>
-            {me.status === "captured"
-              ? "👻 観戦中"
-              : me.role === "hunter"
-              ? "👹 鬼"
-              : "🏃 逃走者"}
-          </div>
-
-          <div className="hud-timer">
-            <span className="timer-value">
-              {formatTimeMMSS(liveRadar.remainingSec)}
-            </span>
-            <span className="timer-sub">
-              {room.mode === "infection" ? "増え鬼" : "ノーマル"}
-            </span>
-          </div>
-
-          <div className="hud-counts">
-            <span className="cnt hunter">👹 {aliveHunters}</span>
-            <span className="cnt runner">🏃 {aliveRunners}</span>
-          </div>
-        </div>
-
-        {/* Reveal Radar & Zone Status Strip */}
         <div
-          className={`radar-strip ${
+          className={`hud-compact-card ${
             liveRadar.inHeadStart
               ? "headstart"
               : liveRadar.isRevealActive
@@ -216,29 +253,52 @@ export function GameScreen({
               : ""
           }`}
         >
-          <div className="radar-strip-row">
+          <div className="hud-main-row">
+            <div className={`role-chip ${me.status === "captured" ? "captured" : me.role}`}>
+              {me.status === "captured"
+                ? "👻 観戦"
+                : me.role === "hunter"
+                ? "👹 鬼"
+                : "🏃 逃走"}
+            </div>
+
+            <div className="hud-timer">
+              <span className="timer-value">
+                {formatTimeMMSS(liveRadar.remainingSec)}
+              </span>
+              <span className="timer-sub">{modeLabel}</span>
+            </div>
+
+            <div className="hud-counts">
+              {!liveRadar.inHeadStart &&
+                me.status === "alive" &&
+                me.role === "runner" &&
+                nearestHunterM !== null && (
+                  <span className="cnt danger-pill">💓{nearestHunterM}m</span>
+                )}
+              <span className="cnt hunter">👹{aliveHunters}</span>
+              <span className="cnt runner">🏃{aliveRunners}</span>
+            </div>
+          </div>
+
+          <div className="radar-strip-row compact">
             <div className="radar-status-text">
-              <Radio size={14} className={liveRadar.isRevealActive ? "spin-pulse" : ""} />
+              <Radio size={13} className={liveRadar.isRevealActive ? "spin-pulse" : ""} />
               {liveRadar.inHeadStart ? (
-                <span>
-                  逃走猶予中！鬼は待機（残り {Math.ceil(liveRadar.headStartRemainingSec)}秒）
-                </span>
+                <span>逃走猶予 残り {Math.ceil(liveRadar.headStartRemainingSec)}秒</span>
               ) : liveRadar.isRevealActive ? (
-                <strong>
-                  位置バレ中！逃走者を公開中（残り {Math.ceil(liveRadar.revealRemainingSec)}秒）
-                </strong>
+                <strong>位置バレ中 残り {Math.ceil(liveRadar.revealRemainingSec)}秒</strong>
               ) : (
                 <span>
-                  次の位置バレまで{" "}
-                  <strong>{Math.ceil(liveRadar.nextRevealInSec)}秒</strong>
+                  位置バレまで <strong>{Math.ceil(liveRadar.nextRevealInSec)}秒</strong>
                 </span>
               )}
             </div>
 
             <div className={`zone-badge ${liveRadar.isShrinking ? "shrinking" : ""}`}>
               {liveRadar.isShrinking
-                ? `縮小中 ${liveRadar.currentRadiusM}m`
-                : `エリア ${liveRadar.currentRadiusM}m`}
+                ? `縮小 ${liveRadar.currentRadiusM}m`
+                : `範囲 ${liveRadar.currentRadiusM}m`}
             </div>
           </div>
 
@@ -256,61 +316,16 @@ export function GameScreen({
           </div>
         </div>
 
-        {/* Out-of-zone warning */}
-        {me.outOfZone && me.status === "alive" && (
-          <div className="alert-banner danger">
-            <AlertTriangle size={16} />
-            <span>
-              エリア外です！安全エリアに戻ってください
-              {me.role === "runner" ? "（位置が鬼に公開中！）" : ""}
-            </span>
-          </div>
-        )}
-
-        {/* Proximity Alert */}
-        {!liveRadar.inHeadStart && me.status === "alive" && nearestHunterM !== null && (
-          <div className="alert-banner heartbeat">
-            <span>💓 鬼が接近中！（約 {nearestHunterM}m）</span>
-          </div>
-        )}
-        {!liveRadar.inHeadStart &&
-          me.status === "alive" &&
-          nearestRunnerM !== null &&
-          capturableTargets.length === 0 && (
-            <div className="alert-banner target-near">
-              <span>🎯 逃走者が近くにいる！（約 {nearestRunnerM}m）</span>
-            </div>
-          )}
-
-        {/* Virtual GPS helper notice */}
-        {virtualMode && (
-          <div className="alert-banner virtual">
-            <Gamepad2 size={15} />
-            <span>仮想GPSモードON：地図をタップするとその位置へ移動します</span>
-          </div>
-        )}
-
-        {gpsError && !virtualMode && (
-          <div className="alert-banner warn-soft">
-            <span>{gpsError}</span>
-          </div>
-        )}
-
-        {actionError && <div className="alert-banner danger">{actionError}</div>}
-
-        {/* Radio / Capture Toast */}
-        {activeToast && (
+        {/* Single-slot compact notification (never stacks over map; tap to dismiss) */}
+        {singleBanner && (
           <div
-            className={`radio-toast ${
-              activeToast.kind === "capture" ? "capture" : activeToast.playerRole
-            }`}
+            className={`hud-single-banner ${singleBanner.kind}`}
+            onClick={singleBanner.onDismiss}
           >
-            <strong>
-              {activeToast.kind === "capture"
-                ? "🚨 確保速報"
-                : `[無線] ${activeToast.playerName}`}
-            </strong>
-            <span>{activeToast.message}</span>
+            {singleBanner.kind === "danger" && <AlertTriangle size={14} />}
+            {singleBanner.kind === "virtual" && <Gamepad2 size={14} />}
+            <span className="banner-text">{singleBanner.text}</span>
+            {singleBanner.onDismiss && <X size={13} className="banner-close" />}
           </div>
         )}
       </div>
@@ -432,11 +447,15 @@ export function GameScreen({
                 <span className="capture-standby-main">
                   {liveRadar.inHeadStart
                     ? `⏳ 逃走猶予中（あと ${Math.ceil(liveRadar.headStartRemainingSec)}秒 で確保解禁）`
+                    : captureCooldownSec > 0
+                    ? `⏳ 交代クールタイム（あと ${captureCooldownSec}秒 でタッチ可能）`
                     : `🎯 確保（逃走者の ${room.captureRadiusM}m 以内で有効）`}
                 </span>
-                {!liveRadar.inHeadStart && nearestRunnerM !== null && (
-                  <span className="capture-dist">最寄り 約{nearestRunnerM}m</span>
-                )}
+                {!liveRadar.inHeadStart &&
+                  captureCooldownSec === 0 &&
+                  nearestRunnerM !== null && (
+                    <span className="capture-dist">最寄り 約{nearestRunnerM}m</span>
+                  )}
               </button>
             )}
           </div>
@@ -452,7 +471,9 @@ export function GameScreen({
               onClick={async () => {
                 if (
                   !window.confirm(
-                    room.mode === "infection"
+                    room.mode === "swap"
+                      ? "鬼に捕まりましたか？（鬼と交代して自分が新しい鬼になります）"
+                      : room.mode === "infection"
                       ? "鬼に捕まりましたか？（増え鬼モードのため鬼チームに切り替わります）"
                       : "鬼に捕まりましたか？（観戦モードに切り替わります）"
                   )

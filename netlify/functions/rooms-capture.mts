@@ -94,7 +94,20 @@ export default async (req: Request, context: Context) => {
       );
     }
 
-    if (room.mode === "infection") {
+    if (room.mode === "swap") {
+      await client.query(
+        `UPDATE players
+         SET role = 'hunter', status = 'alive', captured_at = NOW(), captured_by = $1
+         WHERE id = $2`,
+        [h.id, t.id]
+      );
+      await client.query(
+        `UPDATE players
+         SET role = 'runner', status = 'alive'
+         WHERE id = $1`,
+        [h.id]
+      );
+    } else if (room.mode === "infection") {
       await client.query(
         `UPDATE players
          SET role = 'hunter', status = 'alive', captured_at = NOW(), captured_by = $1
@@ -116,7 +129,9 @@ export default async (req: Request, context: Context) => {
     );
 
     const message =
-      room.mode === "infection"
+      room.mode === "swap"
+        ? `🔄 鬼交代！${h.name} → ${t.name} が新しい鬼になった！`
+        : room.mode === "infection"
         ? `${h.name} が ${t.name} を確保！${t.name} が鬼になった！`
         : `${h.name} が ${t.name} を確保した！`;
 

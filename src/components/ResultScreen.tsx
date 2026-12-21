@@ -18,6 +18,8 @@ export function ResultScreen({
   const { room, me, players } = sync;
   const isHost = room.hostPlayerId === me.id;
   const huntersWon = room.winner === "hunters";
+  const isSwapMode = room.mode === "swap";
+  const finalHunters = players.filter((p) => p.role === "hunter");
 
   const sortedPlayers = [...players].sort((a, b) => {
     if (b.capturesCount !== a.capturesCount) {
@@ -37,10 +39,16 @@ export function ResultScreen({
         <Trophy size={42} />
         <div className="victory-tag">MATCH FINISHED</div>
         <h1>
-          {huntersWon ? "👹 鬼チームの完全勝利！" : "🏃 逃走者チームの逃げ切り！"}
+          {isSwapMode
+            ? "🔄 交代鬼 タイムアップ！"
+            : huntersWon
+            ? "👹 鬼チームの完全勝利！"
+            : "🏃 逃走者チームの逃げ切り！"}
         </h1>
         <p>
-          {huntersWon
+          {isSwapMode
+            ? `最後に鬼だった人：${finalHunters.map((p) => p.name).join("・") || "なし"}`
+            : huntersWon
             ? "すべての逃走者を確保しました！"
             : `${survivedRunners}人の逃走者が制限時間を生き残りました！`}
         </p>
@@ -49,7 +57,13 @@ export function ResultScreen({
       <div className="stats-grid">
         <div className="stat-card">
           <span>ルール</span>
-          <strong>{room.mode === "infection" ? "🔥 増え鬼" : "🏃 ノーマル"}</strong>
+          <strong>
+            {room.mode === "swap"
+              ? "🔄 交代鬼"
+              : room.mode === "infection"
+              ? "🔥 増え鬼"
+              : "🏃 ノーマル"}
+          </strong>
         </div>
         <div className="stat-card">
           <span>総確保数</span>

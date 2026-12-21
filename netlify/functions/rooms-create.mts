@@ -30,7 +30,10 @@ export default async (req: Request) => {
   const centerLng = isValidCoord(body.centerLat, body.centerLng)
     ? Number(body.centerLng)
     : 139.6949;
-  const mode = body.mode === "normal" ? "normal" : "infection";
+  const mode =
+    body.mode === "normal" || body.mode === "infection" || body.mode === "swap"
+      ? body.mode
+      : "swap";
   const initialRadiusM = Math.round(
     clampNumber(body.initialRadiusM, 50, 10000, 250)
   );

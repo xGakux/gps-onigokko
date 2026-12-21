@@ -35,7 +35,7 @@ export function HomeScreen({
   );
   const [nickname, setNickname] = useState(initialNickname || "");
   const [joinCode, setJoinCode] = useState(initialJoinCode.toUpperCase());
-  const [mode, setMode] = useState<GameMode>("infection");
+  const [mode, setMode] = useState<GameMode>("swap");
   const [durationSec, setDurationSec] = useState(600);
   const [initialRadiusM, setInitialRadiusM] = useState(250);
 
@@ -131,15 +131,24 @@ export function HomeScreen({
           <form className="stack-md" onSubmit={handleSubmitCreate}>
             <div>
               <div className="field-label">ゲームモード</div>
-              <div className="mode-grid">
+              <div className="mode-grid three-cols">
+                <button
+                  type="button"
+                  className={`mode-card ${mode === "swap" ? "selected" : ""}`}
+                  onClick={() => setMode("swap")}
+                >
+                  <span className="mode-emoji">🔄</span>
+                  <strong>交代鬼</strong>
+                  <small>捕まると鬼が交代</small>
+                </button>
                 <button
                   type="button"
                   className={`mode-card ${mode === "infection" ? "selected" : ""}`}
                   onClick={() => setMode("infection")}
                 >
                   <span className="mode-emoji">🔥</span>
-                  <strong>増え鬼モード</strong>
-                  <small>捕まった逃走者が鬼になる</small>
+                  <strong>増え鬼</strong>
+                  <small>捕まると鬼が増える</small>
                 </button>
                 <button
                   type="button"
@@ -147,8 +156,8 @@ export function HomeScreen({
                   onClick={() => setMode("normal")}
                 >
                   <span className="mode-emoji">🏃</span>
-                  <strong>ノーマルモード</strong>
-                  <small>捕まったら観戦モード</small>
+                  <strong>ノーマル</strong>
+                  <small>捕まると観戦</small>
                 </button>
               </div>
             </div>

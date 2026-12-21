@@ -409,9 +409,15 @@ function buildSync(room, caller, radar, nowMs) {
       }
     }
 
+    const callerCooldownSec =
+      caller.tagCooldownUntilMs && caller.tagCooldownUntilMs > nowMs
+        ? Math.ceil((caller.tagCooldownUntilMs - nowMs) / 1000)
+        : 0;
+
     const canCapture =
       room.status === "playing" &&
       !radar.inHeadStart &&
+      callerCooldownSec === 0 &&
       caller.role === "hunter" &&
       caller.status === "alive" &&
       p.role === "runner" &&
@@ -438,6 +444,7 @@ function buildSync(room, caller, radar, nowMs) {
       capturedAt: p.capturedAt,
       distanceFromMeM: isVisible && actualDist !== null ? Math.round(actualDist) : null,
       canCapture,
+      captureCooldownSec: isSelf ? callerCooldownSec : 0,
       online,
     };
   });
@@ -551,7 +558,10 @@ async function handleApi(req, res, pathname) {
       code,
       hostPlayerId: hostId,
       status: "lobby",
-      mode: body.mode === "normal" ? "normal" : "infection",
+      mode:
+        body.mode === "normal" || body.mode === "swap" || body.mode === "infection"
+          ? body.mode
+          : "swap",
       centerLat,
       centerLng,
       initialRadiusM,
@@ -670,7 +680,9 @@ async function handleApi(req, res, pathname) {
     if (action === "update_settings") {
       if (!isHost) return sendJson(res, { error: "ホストのみ設定を変更できます" }, 403);
       if (room.status !== "lobby") return sendJson(res, { error: "試合中は設定を変更できません" }, 409);
-      if (body.mode === "normal" || body.mode === "infection") room.mode = body.mode;
+      if (body.mode === "normal" || body.mode === "infection" || body.mode === "swap") {
+        room.mode = body.mode;
+      }
       if (isValidCoord(body.centerLat, body.centerLng)) {
         room.centerLat = Number(body.centerLat);
         room.centerLng = Number(body.centerLng);
@@ -818,6 +830,7 @@ async function handleApi(req, res, pathname) {
         p.capturesCount = 0;
         p.distanceM = 0;
         p.outOfZone = false;
+        p.tagCooldownUntilMs = 0;
         if (p.isBot) {
           const dist =
             p.role === "hunter"
@@ -879,6 +892,7 @@ async function handleApi(req, res, pathname) {
         p.capturesCount = 0;
         p.distanceM = 0;
         p.outOfZone = false;
+        p.tagCooldownUntilMs = 0;
       }
       room.status = "lobby";
       room.winner = null;
@@ -897,7 +911,35 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, { error: "逃走者のみ実行できます" }, 403);
       }
       const nowMs = Date.now();
-      if (room.mode === "infection") {
+      let swappedWith = null;
+      if (room.mode === "swap") {
+        // Swap role with the closest alive hunter
+        const aliveHunters = room.players.filter(
+          (p) => p.role === "hunter" && p.status === "alive" && p.id !== player.id
+        );
+        if (aliveHunters.length > 0) {
+          let bestH = aliveHunters[0];
+          if (player.lat !== null && player.lng !== null) {
+            let bestD = Infinity;
+            for (const h of aliveHunters) {
+              if (h.lat !== null && h.lng !== null) {
+                const d = distanceMeters(player.lat, player.lng, h.lat, h.lng);
+                if (d < bestD) {
+                  bestD = d;
+                  bestH = h;
+                }
+              }
+            }
+          }
+          bestH.role = "runner";
+          bestH.status = "alive";
+          bestH.capturesCount += 1;
+          swappedWith = bestH.name;
+        }
+        player.role = "hunter";
+        player.status = "alive";
+        player.tagCooldownUntilMs = nowMs + 5000;
+      } else if (room.mode === "infection") {
         player.role = "hunter";
         player.status = "alive";
       } else {
@@ -914,7 +956,11 @@ async function handleApi(req, res, pathname) {
         kind: "capture",
         code: "captured",
         message:
-          room.mode === "infection"
+          room.mode === "swap"
+            ? swappedWith
+              ? `🔄 鬼交代！${player.name} が新しい鬼になった（${swappedWith} は逃走者へ）`
+              : `🔄 ${player.name} が新しい鬼になった！`
+            : room.mode === "infection"
             ? `${player.name} が捕まった！${player.name} が鬼になった！`
             : `${player.name} が捕まった！`,
         lat: player.lat,
@@ -1007,6 +1053,14 @@ async function handleApi(req, res, pathname) {
     if (player.role !== "hunter" || player.status !== "alive") {
       return sendJson(res, { error: "鬼のみ確保できます" }, 403);
     }
+    if (player.tagCooldownUntilMs && player.tagCooldownUntilMs > nowMs) {
+      const rem = Math.ceil((player.tagCooldownUntilMs - nowMs) / 1000);
+      return sendJson(
+        res,
+        { error: `鬼交代直後のクールタイム中です（あと${rem}秒）` },
+        409
+      );
+    }
     const target = room.players.find((p) => p.id === String(body.targetPlayerId ?? ""));
     if (!target) return sendJson(res, { error: "対象プレイヤーが見つかりません" }, 404);
     if (target.role !== "runner" || target.status !== "alive") {
@@ -1029,7 +1083,13 @@ async function handleApi(req, res, pathname) {
       );
     }
 
-    if (room.mode === "infection") {
+    if (room.mode === "swap") {
+      target.role = "hunter";
+      target.status = "alive";
+      target.tagCooldownUntilMs = nowMs + 5000;
+      player.role = "runner";
+      player.status = "alive";
+    } else if (room.mode === "infection") {
       target.role = "hunter";
       target.status = "alive";
     } else {
@@ -1048,7 +1108,9 @@ async function handleApi(req, res, pathname) {
       kind: "capture",
       code: "captured",
       message:
-        room.mode === "infection"
+        room.mode === "swap"
+          ? `🔄 鬼交代！${player.name} → ${target.name} が新しい鬼！（5秒タッチ返し禁止）`
+          : room.mode === "infection"
           ? `${player.name} が ${target.name} を確保！${target.name} が鬼になった！`
           : `${player.name} が ${target.name} を確保した！`,
       lat: target.lat,

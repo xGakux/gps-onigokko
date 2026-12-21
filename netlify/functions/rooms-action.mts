@@ -55,7 +55,10 @@ export default async (req: Request, context: Context) => {
       return errorResponse("試合中は設定を変更できません", 409);
     }
 
-    const mode = body.mode === "normal" ? "normal" : body.mode === "infection" ? "infection" : room.mode;
+    const mode =
+      body.mode === "normal" || body.mode === "infection" || body.mode === "swap"
+        ? body.mode
+        : room.mode;
     const centerLat = isValidCoord(body.centerLat, body.centerLng)
       ? Number(body.centerLat)
       : Number(room.center_lat);

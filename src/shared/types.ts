@@ -1,4 +1,4 @@
-export type GameMode = "infection" | "normal";
+export type GameMode = "swap" | "infection" | "normal";
 export type RoomStatus = "lobby" | "playing" | "finished";
 export type PlayerRole = "hunter" | "runner";
 export type PlayerStatus = "alive" | "captured";
@@ -75,6 +75,7 @@ export interface PublicPlayer {
   capturedAt: string | null;
   distanceFromMeM: number | null;
   canCapture: boolean;
+  captureCooldownSec?: number;
   online: boolean;
 }
 

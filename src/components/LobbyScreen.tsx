@@ -369,7 +369,14 @@ export function LobbyScreen({
           onClick={() => setShowSettings((v) => !v)}
         >
           <span className="collapse-title">
-            <Settings size={16} /> ルール設定（{room.mode === "infection" ? "増え鬼" : "ノーマル"} / {Math.round(room.durationSec / 60)}分）
+            <Settings size={16} /> ルール設定（
+            {room.mode === "swap"
+              ? "交代鬼"
+              : room.mode === "infection"
+              ? "増え鬼"
+              : "ノーマル"}
+            {" / "}
+            {Math.round(room.durationSec / 60)}分）
           </span>
           <span className="muted">{showSettings ? "閉じる" : "開く"}</span>
         </button>
@@ -379,6 +386,14 @@ export function LobbyScreen({
             <div className="setting-row">
               <span>ルールモード</span>
               <div className="chip-row">
+                <button
+                  type="button"
+                  disabled={!isHost}
+                  className={`chip ${room.mode === "swap" ? "active" : ""}`}
+                  onClick={() => void onUpdateSettings({ mode: "swap" })}
+                >
+                  🔄 交代鬼
+                </button>
                 <button
                   type="button"
                   disabled={!isHost}
