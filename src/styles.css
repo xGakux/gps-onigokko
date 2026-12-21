@@ -1009,9 +1009,32 @@ input {
 
 .hud-counts {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
   font-size: 13px;
   font-weight: 800;
+}
+.btn-force-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 59, 92, 0.65);
+  background: rgba(220, 38, 38, 0.85);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn-force-end:active {
+  transform: scale(0.95);
+}
+.btn-force-end.muted-end {
+  border-color: var(--border);
+  background: rgba(255, 255, 255, 0.1);
+  color: #cbd5e1;
 }
 .cnt.hunter {
   color: #fda4af;

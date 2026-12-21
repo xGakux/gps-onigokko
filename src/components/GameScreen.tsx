@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Crosshair,
-  Flag,
   Gamepad2,
+  LogOut,
   Map as MapIcon,
   MessageSquare,
+  OctagonX,
   Radio,
   Volume2,
   VolumeX,
@@ -36,6 +37,7 @@ interface GameScreenProps {
   onSelfCapture: () => Promise<void>;
   onSendCallout: (code: CalloutCode) => Promise<void>;
   onEndGame: () => Promise<void>;
+  onLeave: () => Promise<void>;
 }
 
 export function GameScreen({
@@ -51,6 +53,7 @@ export function GameScreen({
   onSelfCapture,
   onSendCallout,
   onEndGame,
+  onLeave,
 }: GameScreenProps) {
   const { room, me, players, callouts, nearestHunterM, nearestRunnerM } = sync;
   const isHost = room.hostPlayerId === me.id;
@@ -278,6 +281,31 @@ export function GameScreen({
                 )}
               <span className="cnt hunter">👹{aliveHunters}</span>
               <span className="cnt runner">🏃{aliveRunners}</span>
+              {isHost ? (
+                <button
+                  type="button"
+                  className="btn-force-end"
+                  onClick={() => {
+                    if (window.confirm("試合を強制終了してリザルト画面へ進みますか？")) {
+                      void onEndGame();
+                    }
+                  }}
+                >
+                  <OctagonX size={13} /> 強制終了
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-force-end muted-end"
+                  onClick={() => {
+                    if (window.confirm("試合から退出してトップ画面に戻りますか？")) {
+                      void onLeave();
+                    }
+                  }}
+                >
+                  <LogOut size={12} /> 退出
+                </button>
+              )}
             </div>
           </div>
 
@@ -372,20 +400,6 @@ export function GameScreen({
         >
           <MessageSquare size={19} />
         </button>
-        {isHost && (
-          <button
-            type="button"
-            className="fab-btn danger"
-            onClick={() => {
-              if (window.confirm("試合を終了してリザルトへ進みますか？")) {
-                void onEndGame();
-              }
-            }}
-            title="試合を終了（ホスト）"
-          >
-            <Flag size={18} />
-          </button>
-        )}
       </div>
 
       {/* Radio Log Drawer */}

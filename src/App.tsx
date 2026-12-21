@@ -509,6 +509,9 @@ export function App() {
         onEndGame={async () => {
           await runAction({ action: "end_game" });
         }}
+        onLeave={async () => {
+          await runAction({ action: "leave" });
+        }}
       />
     );
   }
