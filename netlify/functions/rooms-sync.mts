@@ -90,6 +90,28 @@ export default async (req: Request, context: Context) => {
         last_seen_at = NOW()
       WHERE id = ${player.id}
     `;
+
+    // In lobby, automatically keep real player locations inside the play zone
+    if (preliminaryRoom.status === "lobby") {
+      const isDefaultTokyo =
+        Math.abs(preliminaryRoom.centerLat - 35.6717) < 0.0005 &&
+        Math.abs(preliminaryRoom.centerLng - 139.6949) < 0.0005;
+      if (preliminaryRoom.hostPlayerId === player.id && isDefaultTokyo && distFromCenter > 100) {
+        roomRow.center_lat = newLat;
+        roomRow.center_lng = newLng;
+        await db.sql`
+          UPDATE rooms SET center_lat = ${newLat}, center_lng = ${newLng}, updated_at = NOW()
+          WHERE code = ${code}
+        `;
+      } else if (distFromCenter > preliminaryRoom.initialRadiusM - 20 && distFromCenter <= 9500) {
+        const expanded = Math.min(10000, Math.ceil((distFromCenter + 40) / 25) * 25);
+        roomRow.initial_radius_m = expanded;
+        await db.sql`
+          UPDATE rooms SET initial_radius_m = ${expanded}, updated_at = NOW()
+          WHERE code = ${code}
+        `;
+      }
+    }
   } else {
     await db.sql`
       UPDATE players SET last_seen_at = NOW() WHERE id = ${player.id}

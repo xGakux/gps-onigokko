@@ -52,7 +52,7 @@ export function GameMap({
   const markerLayerRef = useRef<L.LayerGroup | null>(null);
   const pingLayerRef = useRef<L.LayerGroup | null>(null);
   const onMapTapRef = useRef(onMapTap);
-  const lastFittedCenterRef = useRef<{ lat: number; lng: number } | null>(null);
+  const lastFittedRef = useRef<{ lat: number; lng: number; radius: number } | null>(null);
 
   onMapTapRef.current = onMapTap;
 
@@ -129,11 +129,11 @@ export function GameMap({
       accuracyCircleRef.current = null;
       markerLayerRef.current = null;
       pingLayerRef.current = null;
-      lastFittedCenterRef.current = null;
+      lastFittedRef.current = null;
     };
   }, []);
 
-  // Update zone circles & auto-refit when center jumps (e.g. GPS auto-lock)
+  // Update zone circles & auto-refit when center or radius changes significantly in lobby
   useEffect(() => {
     const map = mapRef.current;
     const safeCircle = safeCircleRef.current;
@@ -154,14 +154,19 @@ export function GameMap({
     minCircle.setLatLng(center);
     minCircle.setRadius(room.minRadiusM);
 
-    const prev = lastFittedCenterRef.current;
-    const jumpedFar =
+    const prev = lastFittedRef.current;
+    const needsFit =
       !prev ||
       (mode === "lobby" &&
-        distanceMeters(prev.lat, prev.lng, room.centerLat, room.centerLng) > 250);
+        (distanceMeters(prev.lat, prev.lng, room.centerLat, room.centerLng) > 120 ||
+          Math.abs(prev.radius - displayRadius) > 100));
 
-    if (jumpedFar) {
-      lastFittedCenterRef.current = { lat: room.centerLat, lng: room.centerLng };
+    if (needsFit) {
+      lastFittedRef.current = {
+        lat: room.centerLat,
+        lng: room.centerLng,
+        radius: displayRadius,
+      };
       try {
         map.fitBounds(safeCircle.getBounds().pad(0.2));
       } catch {

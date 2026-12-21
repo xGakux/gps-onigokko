@@ -1,5 +1,5 @@
 import type { Config, Context } from "@netlify/functions";
-import { movePoint } from "../../src/shared/geo.ts";
+import { distanceMeters, movePoint } from "../../src/shared/geo.ts";
 import { getDb, type PlayerRow } from "../../server/db.ts";
 import {
   authenticatePlayer,
@@ -101,14 +101,38 @@ export default async (req: Request, context: Context) => {
       clampNumber(body.captureRadiusM, 5, 60, Number(room.capture_radius_m))
     );
 
+    let finalCenterLat = centerLat;
+    let finalCenterLng = centerLng;
+    let finalInitialRadiusM = initialRadiusM;
+    if (player.lat !== null && player.lng !== null) {
+      const dist = distanceMeters(
+        Number(player.lat),
+        Number(player.lng),
+        finalCenterLat,
+        finalCenterLng
+      );
+      if (dist > finalInitialRadiusM - 20) {
+        if (dist <= 9500) {
+          finalInitialRadiusM = Math.min(
+            10000,
+            Math.max(finalInitialRadiusM, Math.ceil((dist + 40) / 25) * 25)
+          );
+        } else {
+          finalCenterLat = Number(player.lat);
+          finalCenterLng = Number(player.lng);
+        }
+      }
+    }
+    const finalMinRadiusM = Math.min(minRadiusM, Math.max(20, finalInitialRadiusM - 10));
+
     await db.sql`
       UPDATE rooms
       SET
         mode = ${mode},
-        center_lat = ${centerLat},
-        center_lng = ${centerLng},
-        initial_radius_m = ${initialRadiusM},
-        min_radius_m = ${minRadiusM},
+        center_lat = ${finalCenterLat},
+        center_lng = ${finalCenterLng},
+        initial_radius_m = ${finalInitialRadiusM},
+        min_radius_m = ${finalMinRadiusM},
         duration_sec = ${durationSec},
         head_start_sec = ${headStartSec},
         reveal_interval_sec = ${revealIntervalSec},

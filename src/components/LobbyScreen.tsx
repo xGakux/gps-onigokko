@@ -13,6 +13,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { distanceMeters } from "../shared/geo.ts";
 import type {
   PlayerRole,
   RoomSettings,
@@ -203,6 +204,32 @@ export function LobbyScreen({
           <span>最終縮小: {room.minRadiusM}m</span>
           <span>捕獲距離: {room.captureRadiusM}m</span>
         </div>
+        {gpsCoords.lat !== null && gpsCoords.lng !== null && (() => {
+          const dist = Math.round(
+            distanceMeters(
+              gpsCoords.lat,
+              gpsCoords.lng,
+              room.centerLat,
+              room.centerLng
+            )
+          );
+          const inside = dist <= room.initialRadiusM;
+          return (
+            <div
+              className="zone-meta"
+              style={{
+                marginTop: 6,
+                color: inside ? "#6ee7b7" : "#fcd34d",
+              }}
+            >
+              <span>
+                {inside
+                  ? `✅ あなたの現在地はエリア内です（中心から ${dist}m）`
+                  : `📍 中心から ${dist}m（現在地を含むよう自動調整されます）`}
+              </span>
+            </div>
+          );
+        })()}
       </section>
 
       {/* Player Roster & Role Toggle */}

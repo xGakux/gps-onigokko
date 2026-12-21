@@ -479,6 +479,31 @@ function readJsonBody(req) {
   });
 }
 
+function isDefaultTokyoCenter(lat, lng) {
+  return Math.abs(lat - 35.6717) < 0.0005 && Math.abs(lng - 139.6949) < 0.0005;
+}
+
+function ensureHostInsideZone(room, host) {
+  if (!host || host.lat === null || host.lng === null) return;
+  const dist = distanceMeters(host.lat, host.lng, room.centerLat, room.centerLng);
+  if (isDefaultTokyoCenter(room.centerLat, room.centerLng) && dist > 100) {
+    room.centerLat = host.lat;
+    room.centerLng = host.lng;
+    return;
+  }
+  if (dist > room.initialRadiusM - 20) {
+    if (dist <= 9500) {
+      room.initialRadiusM = Math.min(
+        10000,
+        Math.max(room.initialRadiusM, Math.ceil((dist + 40) / 25) * 25)
+      );
+    } else {
+      room.centerLat = host.lat;
+      room.centerLng = host.lng;
+    }
+  }
+}
+
 function authRoom(code, req) {
   const room = rooms.get(code.toUpperCase());
   if (!room) return null;
@@ -667,6 +692,10 @@ async function handleApi(req, res, pathname) {
         clampNumber(body.shrinkStartSec, 0, Math.max(0, room.durationSec - 20), room.shrinkStartSec)
       );
       room.captureRadiusM = Math.round(clampNumber(body.captureRadiusM, 5, 60, room.captureRadiusM));
+
+      // Always keep the host's real location inside the play zone
+      ensureHostInsideZone(room, player);
+      room.minRadiusM = Math.min(room.minRadiusM, Math.max(20, room.initialRadiusM - 10));
       return sendJson(res, { ok: true });
     }
 
@@ -737,6 +766,21 @@ async function handleApi(req, res, pathname) {
           400
         );
       }
+
+      // Guarantee host (and nearby human players) are inside the play zone at match start
+      ensureHostInsideZone(room, player);
+      for (const hp of room.players) {
+        if (!hp.isBot && hp.lat !== null && hp.lng !== null) {
+          const d = distanceMeters(hp.lat, hp.lng, room.centerLat, room.centerLng);
+          if (d > room.initialRadiusM - 20 && d <= 9500) {
+            room.initialRadiusM = Math.min(
+              10000,
+              Math.ceil((d + 40) / 25) * 25
+            );
+          }
+        }
+      }
+
       for (const p of room.players) {
         p.status = "alive";
         p.lastRevealedLat = null;
@@ -861,6 +905,21 @@ async function handleApi(req, res, pathname) {
         room.status === "playing" &&
         distanceMeters(newLat, newLng, room.centerLat, room.centerLng) >
           prelimRadar.currentRadiusM;
+
+      // In lobby, automatically include the player's actual GPS location inside the play zone
+      if (room.status === "lobby") {
+        if (room.hostPlayerId === player.id) {
+          ensureHostInsideZone(room, player);
+        } else {
+          const d = distanceMeters(newLat, newLng, room.centerLat, room.centerLng);
+          if (d > room.initialRadiusM - 20 && d <= 9500) {
+            room.initialRadiusM = Math.min(
+              10000,
+              Math.ceil((d + 40) / 25) * 25
+            );
+          }
+        }
+      }
     }
     player.lastSeenMs = nowMs;
 
