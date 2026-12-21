@@ -49,7 +49,7 @@ export default async (req: Request) => {
     clampNumber(body.shrinkStartSec, 0, Math.max(0, durationSec - 30), 60)
   );
   const captureRadiusM = Math.round(
-    clampNumber(body.captureRadiusM, 5, 80, 25)
+    clampNumber(body.captureRadiusM, 5, 150, 30)
   );
 
   const db = getDb();

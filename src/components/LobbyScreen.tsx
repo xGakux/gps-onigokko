@@ -463,9 +463,14 @@ export function LobbyScreen({
             </div>
 
             <div className="setting-row">
-              <span>捕獲可能距離（GPS判定）</span>
+              <span>
+                捕獲可能距離（GPS判定）
+                <small style={{ marginLeft: 6, opacity: 0.8 }}>
+                  目安: 公園30m / 街中40〜50m / 室内80m
+                </small>
+              </span>
               <div className="chip-row">
-                {[15, 25, 35, 50].map((m) => (
+                {[20, 30, 40, 50, 80].map((m) => (
                   <button
                     key={m}
                     type="button"

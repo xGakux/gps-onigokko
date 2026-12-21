@@ -378,7 +378,11 @@ export async function buildSyncResponse(
       status === "alive" &&
       actualDist !== null
     ) {
-      if (callerRole === "hunter" && role === "runner" && actualDist <= 80) {
+      if (
+        callerRole === "hunter" &&
+        role === "runner" &&
+        actualDist <= Math.max(100, room.captureRadiusM + 40)
+      ) {
         nearestRunnerM =
           nearestRunnerM === null ? actualDist : Math.min(nearestRunnerM, actualDist);
       }

@@ -98,7 +98,7 @@ export default async (req: Request, context: Context) => {
       )
     );
     const captureRadiusM = Math.round(
-      clampNumber(body.captureRadiusM, 5, 80, Number(room.capture_radius_m))
+      clampNumber(body.captureRadiusM, 5, 150, Number(room.capture_radius_m))
     );
 
     let finalCenterLat = centerLat;

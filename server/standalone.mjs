@@ -377,7 +377,11 @@ function buildSync(room, caller, radar, nowMs) {
       p.status === "alive" &&
       actualDist !== null
     ) {
-      if (caller.role === "hunter" && p.role === "runner" && actualDist <= 80) {
+      if (
+        caller.role === "hunter" &&
+        p.role === "runner" &&
+        actualDist <= Math.max(100, room.captureRadiusM + 40)
+      ) {
         nearestRunnerM = nearestRunnerM === null ? actualDist : Math.min(nearestRunnerM, actualDist);
       }
       if (caller.role === "runner" && p.role === "hunter" && actualDist <= 60) {
@@ -565,7 +569,7 @@ async function handleApi(req, res, pathname) {
       shrinkStartSec: Math.round(
         clampNumber(body.shrinkStartSec, 0, Math.max(0, durationSec - 30), 60)
       ),
-      captureRadiusM: Math.round(clampNumber(body.captureRadiusM, 5, 80, 25)),
+      captureRadiusM: Math.round(clampNumber(body.captureRadiusM, 5, 150, 30)),
       startedAt: null,
       endsAt: null,
       finishedAt: null,
@@ -695,7 +699,7 @@ async function handleApi(req, res, pathname) {
       room.shrinkStartSec = Math.round(
         clampNumber(body.shrinkStartSec, 0, Math.max(0, room.durationSec - 20), room.shrinkStartSec)
       );
-      room.captureRadiusM = Math.round(clampNumber(body.captureRadiusM, 5, 80, room.captureRadiusM));
+      room.captureRadiusM = Math.round(clampNumber(body.captureRadiusM, 5, 150, room.captureRadiusM));
 
       // Always keep the host's real location inside the play zone
       ensureHostInsideZone(room, player);
