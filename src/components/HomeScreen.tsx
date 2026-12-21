@@ -6,6 +6,7 @@ interface HomeScreenProps {
   initialNickname: string;
   initialJoinCode: string;
   gpsReady: boolean;
+  permissionState: "prompt" | "granted" | "denied" | "unknown";
   gpsError: string | null;
   busy: boolean;
   error: string | null;
@@ -14,14 +15,15 @@ interface HomeScreenProps {
     mode: GameMode;
     durationSec: number;
     initialRadiusM: number;
-  }) => Promise<void>;
-  onJoinRoom: (params: { roomCode: string; playerName: string }) => Promise<void>;
+  }) => void;
+  onJoinRoom: (params: { roomCode: string; playerName: string }) => void;
 }
 
 export function HomeScreen({
   initialNickname,
   initialJoinCode,
   gpsReady,
+  permissionState,
   gpsError,
   busy,
   error,
@@ -37,9 +39,10 @@ export function HomeScreen({
   const [durationSec, setDurationSec] = useState(600);
   const [initialRadiusM, setInitialRadiusM] = useState(250);
 
-  const handleSubmitCreate = async (e: React.FormEvent) => {
+  // Synchronous submit handlers (no async/await before geolocation call!) for iOS Safari
+  const handleSubmitCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    await onCreateRoom({
+    onCreateRoom({
       playerName: nickname.trim() || "ホスト",
       mode,
       durationSec,
@@ -47,10 +50,10 @@ export function HomeScreen({
     });
   };
 
-  const handleSubmitJoin = async (e: React.FormEvent) => {
+  const handleSubmitJoin = (e: React.FormEvent) => {
     e.preventDefault();
     if (!joinCode.trim()) return;
-    await onJoinRoom({
+    onJoinRoom({
       roomCode: joinCode.trim().toUpperCase(),
       playerName: nickname.trim() || "ランナー",
     });
@@ -73,14 +76,22 @@ export function HomeScreen({
           街や公園がフィールドになる。定期位置バレ×エリア縮小×増え鬼×定型無線。
         </p>
 
-        <div className={`gps-pill ${gpsReady ? "ok" : "warn"}`}>
+        <div
+          className={`gps-pill ${
+            gpsReady || permissionState === "granted" ? "ok" : "warn"
+          }`}
+        >
           <Compass size={15} />
           <span>
             {gpsReady
               ? "GPS測位OK（現在地を自動反映）"
+              : permissionState === "granted"
+              ? "位置情報は許可済み（作成・参加時に自動取得）"
+              : permissionState === "denied"
+              ? "位置情報がブロック中（作成・参加を押すと解除手順を表示）"
               : gpsError
               ? gpsError
-              : "ルーム作成・参加時に位置情報の許可を求めます"}
+              : "ルーム作成・参加を押すと位置情報の許可が出ます"}
           </span>
         </div>
       </div>

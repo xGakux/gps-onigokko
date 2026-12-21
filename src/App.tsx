@@ -12,7 +12,7 @@ import {
   syncRoom,
 } from "./lib/api.ts";
 import { playGameStart } from "./lib/sound.ts";
-import { useGeolocation } from "./lib/useGeolocation.ts";
+import { requestLocationSync, useGeolocation } from "./lib/useGeolocation.ts";
 import type {
   CalloutCode,
   GameMode,
@@ -48,6 +48,14 @@ export function App() {
   const [initialJoinCode] = useState<string>(() => getRoomCodeFromUrl());
   const [initialNickname] = useState<string>(() => loadSavedNickname());
 
+  const [gpsWaiting, setGpsWaiting] = useState(false);
+  const [gpsDeniedModal, setGpsDeniedModal] = useState<{
+    reason: "denied" | "timeout" | "unavailable" | "unsupported";
+    message: string;
+    onReady: (coords?: { lat: number; lng: number }) => Promise<void>;
+  } | null>(null);
+  const cancelPendingGpsRef = useRef<(() => void) | null>(null);
+
   const {
     position,
     virtualMode,
@@ -55,6 +63,8 @@ export function App() {
     setVirtualCoords,
     rawGps,
     requestNow,
+    applyManualFix,
+    markDenied,
   } = useGeolocation(gpsEnabled);
 
   const geoRef = useRef(position);
@@ -146,82 +156,117 @@ export function App() {
     }
   }, [session, sync, rawGps.lat, rawGps.lng, performSync]);
 
-  const handleCreateRoom = async (params: {
+  const proceedCreateRoom = useCallback(
+    async (
+      params: {
+        playerName: string;
+        mode: GameMode;
+        durationSec: number;
+        initialRadiusM: number;
+      },
+      coords?: { lat: number; lng: number }
+    ) => {
+      setBusy(true);
+      setError(null);
+      try {
+        saveNickname(params.playerName);
+        setGpsEnabled(true);
+        const creds = await createRoom({
+          ...params,
+          centerLat: coords?.lat,
+          centerLng: coords?.lng,
+        });
+        autoCenteredRoomRef.current = coords ? creds.roomCode : null;
+        saveSession(creds);
+        setSession(creds);
+        if (typeof window !== "undefined") {
+          window.history.replaceState({}, "", `/?room=${creds.roomCode}`);
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "作成に失敗しました");
+      } finally {
+        setBusy(false);
+      }
+    },
+    []
+  );
+
+  const proceedJoinRoom = useCallback(
+    async (
+      params: { roomCode: string; playerName: string },
+      coords?: { lat: number; lng: number }
+    ) => {
+      setBusy(true);
+      setError(null);
+      try {
+        saveNickname(params.playerName);
+        setGpsEnabled(true);
+        const creds = await joinRoom({
+          roomCode: params.roomCode,
+          playerName: params.playerName,
+          lat: coords?.lat,
+          lng: coords?.lng,
+        });
+        saveSession(creds);
+        setSession(creds);
+        if (typeof window !== "undefined") {
+          window.history.replaceState({}, "", `/?room=${creds.roomCode}`);
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "参加に失敗しました");
+      } finally {
+        setBusy(false);
+      }
+    },
+    []
+  );
+
+  // Triggered synchronously inside the click gesture so iOS Safari / Android Chrome ALWAYS show the permission prompt
+  const runWithLocationPermission = (
+    onReady: (coords?: { lat: number; lng: number }) => Promise<void>
+  ) => {
+    setError(null);
+    setGpsDeniedModal(null);
+
+    if (position.lat !== null && position.lng !== null) {
+      void onReady({ lat: position.lat, lng: position.lng });
+      return;
+    }
+
+    cancelPendingGpsRef.current?.();
+    setGpsWaiting(true);
+
+    // IMPORTANT: requestLocationSync calls navigator.geolocation.getCurrentPosition synchronously!
+    cancelPendingGpsRef.current = requestLocationSync((res) => {
+      cancelPendingGpsRef.current = null;
+      setGpsWaiting(false);
+      if (res.ok) {
+        applyManualFix(res.lat, res.lng, res.accuracy);
+        void onReady({ lat: res.lat, lng: res.lng });
+      } else {
+        if (res.reason === "denied") {
+          markDenied(res.message);
+        }
+        setGpsDeniedModal({
+          reason: res.reason,
+          message: res.message,
+          onReady,
+        });
+      }
+    });
+  };
+
+  const handleCreateRoom = (params: {
     playerName: string;
     mode: GameMode;
     durationSec: number;
     initialRadiusM: number;
   }) => {
-    setBusy(true);
-    setError(null);
-    try {
-      saveNickname(params.playerName);
-      let lat = position.lat;
-      let lng = position.lng;
-      if (lat === null || lng === null) {
-        const fresh = await requestNow();
-        if (fresh) {
-          lat = fresh.lat;
-          lng = fresh.lng;
-        }
-      }
-      setGpsEnabled(true);
-      const creds = await createRoom({
-        ...params,
-        centerLat: lat ?? undefined,
-        centerLng: lng ?? undefined,
-      });
-      if (lat !== null && lng !== null) {
-        autoCenteredRoomRef.current = creds.roomCode;
-      } else {
-        autoCenteredRoomRef.current = null;
-      }
-      saveSession(creds);
-      setSession(creds);
-      if (typeof window !== "undefined") {
-        window.history.replaceState({}, "", `/?room=${creds.roomCode}`);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "作成に失敗しました");
-    } finally {
-      setBusy(false);
-    }
+    runWithLocationPermission((coords) => proceedCreateRoom(params, coords));
   };
 
-  const handleJoinRoom = async (params: {
-    roomCode: string;
-    playerName: string;
-  }) => {
-    setBusy(true);
-    setError(null);
-    try {
-      saveNickname(params.playerName);
-      let lat = position.lat;
-      let lng = position.lng;
-      if (lat === null || lng === null) {
-        const fresh = await requestNow();
-        if (fresh) {
-          lat = fresh.lat;
-          lng = fresh.lng;
-        }
-      }
-      setGpsEnabled(true);
-      const creds = await joinRoom({
-        roomCode: params.roomCode,
-        playerName: params.playerName,
-        lat: lat ?? undefined,
-        lng: lng ?? undefined,
-      });
-      saveSession(creds);
-      setSession(creds);
-      if (typeof window !== "undefined") {
-        window.history.replaceState({}, "", `/?room=${creds.roomCode}`);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "参加に失敗しました");
-    } finally {
-      setBusy(false);
-    }
+  const handleJoinRoom = (params: { roomCode: string; playerName: string }) => {
+    runWithLocationPermission((coords) => proceedJoinRoom(params, coords));
   };
 
   const runAction = async (
@@ -289,16 +334,96 @@ export function App() {
 
   if (!session) {
     return (
-      <HomeScreen
-        initialNickname={initialNickname}
-        initialJoinCode={initialJoinCode}
-        gpsReady={rawGps.lat !== null}
-        gpsError={rawGps.error}
-        busy={busy}
-        error={error}
-        onCreateRoom={handleCreateRoom}
-        onJoinRoom={handleJoinRoom}
-      />
+      <>
+        <HomeScreen
+          initialNickname={initialNickname}
+          initialJoinCode={initialJoinCode}
+          gpsReady={rawGps.lat !== null}
+          permissionState={rawGps.permissionState}
+          gpsError={rawGps.error}
+          busy={busy || gpsWaiting}
+          error={error}
+          onCreateRoom={handleCreateRoom}
+          onJoinRoom={handleJoinRoom}
+        />
+
+        {gpsWaiting && (
+          <div className="modal-backdrop">
+            <div className="modal-card gps-modal">
+              <div className="gps-modal-icon">📍</div>
+              <strong>位置情報の許可を待っています…</strong>
+              <p className="muted center">
+                画面に表示された確認ダイアログで<strong>「許可」</strong>をタップしてください。
+                <br />
+                すでに許可済みの場合は数秒で現在地を取得します。
+              </p>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  cancelPendingGpsRef.current?.();
+                  cancelPendingGpsRef.current = null;
+                  setGpsWaiting(false);
+                }}
+              >
+                キャンセル
+              </button>
+            </div>
+          </div>
+        )}
+
+        {gpsDeniedModal && (
+          <div className="modal-backdrop" onClick={() => setGpsDeniedModal(null)}>
+            <div className="modal-card gps-modal" onClick={(e) => e.stopPropagation()}>
+              <div className="gps-modal-icon">⚠️</div>
+              <strong>{gpsDeniedModal.message}</strong>
+              {gpsDeniedModal.reason === "denied" ? (
+                <div className="gps-guide-box">
+                  <p>
+                    一度「許可しない」を選ぶと、ブラウザの仕様で許可ポップアップが再表示されなくなります。以下の手順で許可してください：
+                  </p>
+                  <ul>
+                    <li>
+                      <strong>iPhone (Safari)</strong>：アドレスバー左のアイコン（<code>ぁあ</code> / 四角）→「Webサイトの設定」→「位置情報」→<strong>許可</strong> → 再読み込み
+                    </li>
+                    <li>
+                      <strong>Android (Chrome)</strong>：アドレスバー左の設定アイコン →「権限」→「位置情報」→<strong>許可</strong> → 再読み込み
+                    </li>
+                  </ul>
+                </div>
+              ) : (
+                <p className="muted center">
+                  室内などでGPS電波が弱い場合があります。窓際でもう一度試すか、そのまま入って仮想GPSモードで試すこともできます。
+                </p>
+              )}
+              <div className="stack-sm">
+                <button
+                  type="button"
+                  className="btn btn-cyan"
+                  onClick={() => {
+                    const retryFn = gpsDeniedModal.onReady;
+                    setGpsDeniedModal(null);
+                    runWithLocationPermission(retryFn);
+                  }}
+                >
+                  もう一度位置情報を取得する
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    const skipFn = gpsDeniedModal.onReady;
+                    setGpsDeniedModal(null);
+                    void skipFn(undefined);
+                  }}
+                >
+                  位置情報なしでそのまま進む
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </>
     );
   }
 

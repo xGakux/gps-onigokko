@@ -10,61 +10,97 @@ export interface GeoPosition {
   permissionState: "prompt" | "granted" | "denied" | "unknown";
 }
 
+export type LocationRequestResult =
+  | { ok: true; lat: number; lng: number; accuracy: number | null }
+  | { ok: false; reason: "denied" | "unavailable" | "timeout" | "unsupported"; message: string };
+
 /**
- * Trigger a fresh one-shot geolocation fix (works best inside a user tap on iOS Safari / Android Chrome).
+ * MUST be invoked synchronously inside a user tap/click handler so iOS Safari
+ * and Android Chrome always present the native location permission prompt.
  */
-export function requestCurrentLocation(
-  timeoutMs = 6000
-): Promise<{ lat: number; lng: number; accuracy: number | null } | null> {
+export function requestLocationSync(
+  onResult: (res: LocationRequestResult) => void
+): () => void {
   if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
-    return Promise.resolve(null);
+    onResult({
+      ok: false,
+      reason: "unsupported",
+      message: "このブラウザはGPS位置情報に対応していません",
+    });
+    return () => {};
   }
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (
-      val: { lat: number; lng: number; accuracy: number | null } | null
-    ) => {
-      if (settled) return;
-      settled = true;
-      resolve(val);
-    };
 
-    const fallbackTimer = window.setTimeout(() => finish(null), timeoutMs + 500);
+  let cancelled = false;
+  const finish = (res: LocationRequestResult) => {
+    if (cancelled) return;
+    cancelled = true;
+    onResult(res);
+  };
 
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        window.clearTimeout(fallbackTimer);
+  // Synchronous call directly in the click gesture stack (no preceding await!)
+  // Give a generous 25s timeout so the user has plenty of time to tap "Allow" on the OS dialog.
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      finish({
+        ok: true,
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        accuracy: pos.coords.accuracy ?? null,
+      });
+    },
+    (err) => {
+      if (err.code === err.PERMISSION_DENIED) {
         finish({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracy: pos.coords.accuracy ?? null,
+          ok: false,
+          reason: "denied",
+          message: "位置情報の利用がブロックされています",
         });
-      },
-      () => {
-        // Retry once with lower accuracy (Wi-Fi/cell) in case high-accuracy GPS timed out indoors
-        navigator.geolocation.getCurrentPosition(
-          (pos) => {
-            window.clearTimeout(fallbackTimer);
-            finish({
-              lat: pos.coords.latitude,
-              lng: pos.coords.longitude,
-              accuracy: pos.coords.accuracy ?? null,
-            });
-          },
-          () => {
-            window.clearTimeout(fallbackTimer);
-            finish(null);
-          },
-          { enableHighAccuracy: false, maximumAge: 120000, timeout: 3000 }
-        );
-      },
-      {
-        enableHighAccuracy: true,
-        maximumAge: 30000,
-        timeout: timeoutMs,
+        return;
       }
-    );
-  });
+      // If high-accuracy timed out indoors, fall back once to Wi-Fi/cell positioning
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          finish({
+            ok: true,
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: pos.coords.accuracy ?? null,
+          });
+        },
+        (err2) => {
+          if (err2.code === err2.PERMISSION_DENIED) {
+            finish({
+              ok: false,
+              reason: "denied",
+              message: "位置情報の利用がブロックされています",
+            });
+          } else if (err2.code === err2.TIMEOUT) {
+            finish({
+              ok: false,
+              reason: "timeout",
+              message: "GPS測位がタイムアウトしました（窓際や屋外でお試しください）",
+            });
+          } else {
+            finish({
+              ok: false,
+              reason: "unavailable",
+              message: "現在地を取得できませんでした",
+            });
+          }
+        },
+        { enableHighAccuracy: false, maximumAge: 60000, timeout: 8000 }
+      );
+    },
+    {
+      enableHighAccuracy: true,
+      maximumAge: 0,
+      timeout: 25000,
+    }
+  );
+
+  return () => {
+    cancelled = true;
+  };
 }
 
 export function useGeolocation(enabled: boolean) {
@@ -89,6 +125,43 @@ export function useGeolocation(enabled: boolean) {
     permissionState: "unknown",
   });
 
+  // Read-only permission check (never triggers a browser prompt)
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("permissions" in navigator)) return;
+    let mounted = true;
+    let permStatus: PermissionStatus | null = null;
+    const syncState = () => {
+      if (!mounted || !permStatus) return;
+      const st = permStatus.state;
+      if (st === "granted" || st === "prompt" || st === "denied") {
+        setGpsPos((prev) => ({
+          ...prev,
+          permissionState: st,
+          error:
+            st === "denied"
+              ? "位置情報がブロックされています（ブラウザ設定から許可してください）"
+              : st === "granted"
+              ? null
+              : prev.error,
+        }));
+      }
+    };
+    navigator.permissions
+      .query({ name: "geolocation" })
+      .then((status) => {
+        permStatus = status;
+        syncState();
+        status.addEventListener("change", syncState);
+      })
+      .catch(() => {});
+
+    return () => {
+      mounted = false;
+      permStatus?.removeEventListener("change", syncState);
+    };
+  }, []);
+
+  // Continuous tracking only after enabled (inside a room)
   useEffect(() => {
     if (!enabled) return;
     if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
@@ -119,7 +192,7 @@ export function useGeolocation(enabled: boolean) {
     const onError = (err: GeolocationPositionError) => {
       let msg = "GPSを取得できませんでした";
       if (err.code === err.PERMISSION_DENIED) {
-        msg = "位置情報の許可が必要です（ブラウザ設定で位置情報を許可してください）";
+        msg = "位置情報がブロックされています（ブラウザ設定から許可してください）";
       } else if (err.code === err.POSITION_UNAVAILABLE) {
         msg = "GPS電波を受信できません（屋外または仮想GPSモードをお試しください）";
       } else if (err.code === err.TIMEOUT) {
@@ -133,13 +206,6 @@ export function useGeolocation(enabled: boolean) {
       }));
     };
 
-    // Quick initial fix (allows cached/network position first for instant map centering)
-    navigator.geolocation.getCurrentPosition(onSuccess, () => {}, {
-      enableHighAccuracy: false,
-      maximumAge: 60000,
-      timeout: 5000,
-    });
-
     const watchId = navigator.geolocation.watchPosition(onSuccess, onError, {
       enableHighAccuracy: true,
       maximumAge: 3000,
@@ -151,22 +217,47 @@ export function useGeolocation(enabled: boolean) {
     };
   }, [enabled, retryTick]);
 
-  const requestNow = useCallback(async () => {
-    const fix = await requestCurrentLocation(6000);
-    if (fix) {
+  const applyManualFix = useCallback(
+    (lat: number, lng: number, accuracy: number | null) => {
       setGpsPos((prev) => ({
         ...prev,
-        lat: fix.lat,
-        lng: fix.lng,
-        accuracy: fix.accuracy,
+        lat,
+        lng,
+        accuracy,
         error: null,
         permissionState: "granted",
       }));
-    } else {
-      setRetryTick((n) => n + 1);
-    }
-    return fix;
+    },
+    []
+  );
+
+  const markDenied = useCallback((msg: string) => {
+    setGpsPos((prev) => ({
+      ...prev,
+      error: msg,
+      permissionState: "denied",
+    }));
   }, []);
+
+  const requestNow = useCallback(
+    () =>
+      new Promise<{ lat: number; lng: number } | null>((resolve) => {
+        requestLocationSync((res) => {
+          if (res.ok) {
+            applyManualFix(res.lat, res.lng, res.accuracy);
+            resolve({ lat: res.lat, lng: res.lng });
+          } else {
+            if (res.reason === "denied") {
+              markDenied(res.message);
+            } else {
+              setRetryTick((n) => n + 1);
+            }
+            resolve(null);
+          }
+        });
+      }),
+    [applyManualFix, markDenied]
+  );
 
   const setVirtualCoords = useCallback((lat: number, lng: number) => {
     setVirtualPos({ lat, lng });
@@ -201,5 +292,7 @@ export function useGeolocation(enabled: boolean) {
     setVirtualCoords,
     rawGps: gpsPos,
     requestNow,
+    applyManualFix,
+    markDenied,
   };
 }

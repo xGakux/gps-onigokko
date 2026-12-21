@@ -777,6 +777,42 @@ input {
   letter-spacing: 0.22em;
   color: var(--cyan);
 }
+.gps-modal {
+  text-align: center;
+}
+.gps-modal-icon {
+  font-size: 36px;
+  line-height: 1;
+}
+.gps-guide-box {
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+  background: rgba(5, 9, 15, 0.7);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.gps-guide-box p {
+  margin: 0 0 8px;
+}
+.gps-guide-box ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gps-guide-box strong {
+  color: var(--text);
+}
+.gps-guide-box code {
+  background: rgba(255, 255, 255, 0.12);
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: var(--cyan);
+}
 .muted {
   color: var(--muted);
   font-size: 12px;
