@@ -1,0 +1,35 @@
+{
+  "name": "tagradar-gps",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "db:migrate": "node scripts/migrate-local.mjs",
+    "server": "node server/standalone.mjs",
+    "play": "npm run build && node server/standalone.mjs",
+    "tunnel": "npx -y cloudflared tunnel --url http://localhost:3000"
+  },
+  "dependencies": {
+    "@netlify/database": "^2.0.6",
+    "@netlify/functions": "^7.1.1",
+    "leaflet": "^1.9.4",
+    "lucide-react": "^1.94.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@netlify/vite-plugin": "^3.2.0",
+    "@types/leaflet": "^1.9.23",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.5"
+  }
+}

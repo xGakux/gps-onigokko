@@ -1,0 +1,324 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  captureRunner,
+  createRoom,
+  joinRoom,
+  loadSavedNickname,
+  loadSavedSession,
+  saveNickname,
+  saveSession,
+  sendCallout,
+  sendRoomAction,
+  syncRoom,
+} from "./lib/api.ts";
+import { playGameStart } from "./lib/sound.ts";
+import { useGeolocation } from "./lib/useGeolocation.ts";
+import type {
+  CalloutCode,
+  GameMode,
+  PlayerRole,
+  RoomSettings,
+  SessionCredentials,
+  SyncResponse,
+} from "./shared/types.ts";
+import { GameScreen } from "./components/GameScreen.tsx";
+import { type MapTheme } from "./components/GameMap.tsx";
+import { HomeScreen } from "./components/HomeScreen.tsx";
+import { LobbyScreen } from "./components/LobbyScreen.tsx";
+import { ResultScreen } from "./components/ResultScreen.tsx";
+
+function getRoomCodeFromUrl(): string {
+  if (typeof window === "undefined") return "";
+  const params = new URLSearchParams(window.location.search);
+  return (params.get("room") ?? "").trim().toUpperCase();
+}
+
+export function App() {
+  const [session, setSession] = useState<SessionCredentials | null>(() =>
+    loadSavedSession()
+  );
+  const [sync, setSync] = useState<SyncResponse | null>(null);
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
+  const [mapTheme, setMapTheme] = useState<MapTheme>("dark");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [initialJoinCode] = useState<string>(() => getRoomCodeFromUrl());
+  const [initialNickname] = useState<string>(() => loadSavedNickname());
+
+  const {
+    position,
+    virtualMode,
+    setVirtualMode,
+    setVirtualCoords,
+    rawGps,
+  } = useGeolocation(true);
+
+  const geoRef = useRef(position);
+  geoRef.current = position;
+  const prevStatusRef = useRef<string | null>(null);
+
+  const performSync = useCallback(async (creds: SessionCredentials) => {
+    const g = geoRef.current;
+    const data = await syncRoom(creds, {
+      lat: g.lat,
+      lng: g.lng,
+      accuracy: g.accuracy,
+      heading: g.heading,
+    });
+    const serverMs = new Date(data.serverTime).getTime();
+    setClockOffsetMs(serverMs - Date.now());
+    setSync(data);
+    setError(null);
+
+    if (prevStatusRef.current === "lobby" && data.room.status === "playing") {
+      playGameStart();
+    }
+    prevStatusRef.current = data.room.status;
+  }, []);
+
+  // Poll sync every 1.5s while in a room
+  useEffect(() => {
+    if (!session) {
+      setSync(null);
+      prevStatusRef.current = null;
+      return;
+    }
+
+    let cancelled = false;
+    let timer: number | undefined;
+
+    const loop = async () => {
+      try {
+        await performSync(session);
+      } catch (err) {
+        if (cancelled) return;
+        const status = (err as Error & { status?: number }).status;
+        if (status === 401 || status === 404) {
+          saveSession(null);
+          setSession(null);
+          setSync(null);
+          setError("ルームが終了したか、セッションが切れました");
+          return;
+        }
+        setError(err instanceof Error ? err.message : "同期エラー");
+      }
+      if (!cancelled) {
+        timer = window.setTimeout(loop, 1500);
+      }
+    };
+
+    void loop();
+
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [session, performSync]);
+
+  const handleCreateRoom = async (params: {
+    playerName: string;
+    mode: GameMode;
+    durationSec: number;
+    initialRadiusM: number;
+  }) => {
+    setBusy(true);
+    setError(null);
+    try {
+      saveNickname(params.playerName);
+      const creds = await createRoom({
+        ...params,
+        centerLat: position.lat ?? undefined,
+        centerLng: position.lng ?? undefined,
+      });
+      saveSession(creds);
+      setSession(creds);
+      if (typeof window !== "undefined") {
+        window.history.replaceState({}, "", `/?room=${creds.roomCode}`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "作成に失敗しました");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleJoinRoom = async (params: {
+    roomCode: string;
+    playerName: string;
+  }) => {
+    setBusy(true);
+    setError(null);
+    try {
+      saveNickname(params.playerName);
+      const creds = await joinRoom({
+        roomCode: params.roomCode,
+        playerName: params.playerName,
+        lat: position.lat ?? undefined,
+        lng: position.lng ?? undefined,
+      });
+      saveSession(creds);
+      setSession(creds);
+      if (typeof window !== "undefined") {
+        window.history.replaceState({}, "", `/?room=${creds.roomCode}`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "参加に失敗しました");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runAction = async (
+    actionPayload: Parameters<typeof sendRoomAction>[1]
+  ) => {
+    if (!session) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await sendRoomAction(session, actionPayload);
+      if (actionPayload.action === "leave") {
+        saveSession(null);
+        setSession(null);
+        setSync(null);
+        if (typeof window !== "undefined") {
+          window.history.replaceState({}, "", "/");
+        }
+      } else {
+        await performSync(session);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "操作に失敗しました");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleMapTheme = () => {
+    setMapTheme((t) => (t === "dark" ? "outdoor" : "dark"));
+  };
+
+  const handleToggleVirtualMode = () => {
+    if (!virtualMode && sync && position.lat === null) {
+      setVirtualCoords(sync.room.centerLat, sync.room.centerLng);
+      return;
+    }
+    setVirtualMode((v) => !v);
+  };
+
+  const handleVirtualTap = (lat: number, lng: number) => {
+    setVirtualCoords(lat, lng);
+    if (session) {
+      void syncRoom(session, { lat, lng, accuracy: 5, heading: null })
+        .then(setSync)
+        .catch(() => {});
+    }
+  };
+
+  const handleCapture = async (targetPlayerId: string) => {
+    if (!session) return;
+    await captureRunner(session, targetPlayerId);
+    await performSync(session);
+  };
+
+  const handleSendCallout = async (code: CalloutCode) => {
+    if (!session) return;
+    await sendCallout(session, code, {
+      lat: geoRef.current.lat,
+      lng: geoRef.current.lng,
+    });
+    await performSync(session);
+  };
+
+  if (!session) {
+    return (
+      <HomeScreen
+        initialNickname={initialNickname}
+        initialJoinCode={initialJoinCode}
+        gpsReady={rawGps.lat !== null}
+        gpsError={rawGps.error}
+        busy={busy}
+        error={error}
+        onCreateRoom={handleCreateRoom}
+        onJoinRoom={handleJoinRoom}
+      />
+    );
+  }
+
+  if (!sync) {
+    return (
+      <div className="loading-screen">
+        <div className="radar-logo sm">
+          <div className="radar-ring r1" />
+          <div className="radar-ring r2" />
+          <div className="radar-sweep" />
+        </div>
+        <p>ルーム {session.roomCode} に接続中...</p>
+        {error && <div className="error-box">{error}</div>}
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => {
+            saveSession(null);
+            setSession(null);
+          }}
+        >
+          トップに戻る
+        </button>
+      </div>
+    );
+  }
+
+  if (sync.room.status === "lobby") {
+    return (
+      <LobbyScreen
+        sync={sync}
+        mapTheme={mapTheme}
+        onToggleMapTheme={handleToggleMapTheme}
+        gpsCoords={{ lat: rawGps.lat, lng: rawGps.lng }}
+        busy={busy}
+        error={error}
+        onUpdateSettings={(patch: Partial<RoomSettings>) =>
+          runAction({ action: "update_settings", ...patch })
+        }
+        onSetRole={(targetPlayerId: string, role: PlayerRole) =>
+          runAction({ action: "set_role", targetPlayerId, role })
+        }
+        onAddBot={(role: PlayerRole) => runAction({ action: "add_bot", role })}
+        onRemoveBot={(targetPlayerId: string) =>
+          runAction({ action: "remove_bot", targetPlayerId })
+        }
+        onStartGame={() => runAction({ action: "start_game" })}
+        onLeave={() => runAction({ action: "leave" })}
+      />
+    );
+  }
+
+  if (sync.room.status === "playing") {
+    return (
+      <GameScreen
+        sync={sync}
+        clockOffsetMs={clockOffsetMs}
+        mapTheme={mapTheme}
+        onToggleMapTheme={handleToggleMapTheme}
+        virtualMode={virtualMode}
+        onToggleVirtualMode={handleToggleVirtualMode}
+        onVirtualTap={handleVirtualTap}
+        gpsError={position.error}
+        onCapture={handleCapture}
+        onSendCallout={handleSendCallout}
+        onEndGame={() => runAction({ action: "end_game" })}
+      />
+    );
+  }
+
+  return (
+    <ResultScreen
+      sync={sync}
+      busy={busy}
+      onResetLobby={() => runAction({ action: "reset_lobby" })}
+      onLeave={() => runAction({ action: "leave" })}
+    />
+  );
+}
+
+export default App;
