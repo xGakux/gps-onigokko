@@ -419,10 +419,6 @@ export async function buildSyncResponse(
       }
     }
 
-    const gpsTolerance = Math.min(
-      12,
-      Math.round(((Number(caller.accuracy ?? 0)) + (Number(p.accuracy ?? 0))) / 4)
-    );
     const canCapture =
       room.status === "playing" &&
       !radar.inHeadStart &&
@@ -431,7 +427,7 @@ export async function buildSyncResponse(
       role === "runner" &&
       status === "alive" &&
       actualDist !== null &&
-      actualDist <= room.captureRadiusM + gpsTolerance;
+      actualDist <= room.captureRadiusM;
 
     const exposedLat = isVisible
       ? p.lat !== null

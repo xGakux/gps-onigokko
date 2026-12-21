@@ -86,11 +86,7 @@ export default async (req: Request, context: Context) => {
       Number(t.lat),
       Number(t.lng)
     );
-    const gpsTolerance = Math.min(
-      15,
-      Math.round((Number(h.accuracy ?? 0) + Number(t.accuracy ?? 0)) / 4)
-    );
-    if (dist > room.captureRadiusM + Math.max(5, gpsTolerance)) {
+    if (dist > room.captureRadiusM + 2) {
       await client.query("ROLLBACK");
       return errorResponse(
         `対象まで約${Math.round(dist)}m離れています（${room.captureRadiusM}m以内で確保可能）`,

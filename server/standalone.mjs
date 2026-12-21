@@ -409,10 +409,6 @@ function buildSync(room, caller, radar, nowMs) {
       }
     }
 
-    const gpsTolerance = Math.min(
-      12,
-      Math.round(((caller.accuracy ?? 0) + (p.accuracy ?? 0)) / 4)
-    );
     const canCapture =
       room.status === "playing" &&
       !radar.inHeadStart &&
@@ -421,7 +417,7 @@ function buildSync(room, caller, radar, nowMs) {
       p.role === "runner" &&
       p.status === "alive" &&
       actualDist !== null &&
-      actualDist <= room.captureRadiusM + gpsTolerance;
+      actualDist <= room.captureRadiusM;
 
     return {
       id: p.id,
@@ -1002,11 +998,7 @@ async function handleApi(req, res, pathname) {
       return sendJson(res, { error: "GPS位置情報が取得できていません" }, 409);
     }
     const dist = distanceMeters(player.lat, player.lng, target.lat, target.lng);
-    const gpsTolerance = Math.min(
-      15,
-      Math.round(((player.accuracy ?? 0) + (target.accuracy ?? 0)) / 4)
-    );
-    if (dist > room.captureRadiusM + Math.max(5, gpsTolerance)) {
+    if (dist > room.captureRadiusM + 2) {
       return sendJson(
         res,
         { error: `対象まで約${Math.round(dist)}m離れています（${room.captureRadiusM}m以内で確保可能）` },
