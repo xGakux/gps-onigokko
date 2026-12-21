@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import type { Config, Context } from "@netlify/functions";
 import { distanceMeters, movePoint } from "../../src/shared/geo.ts";
 import { getDb, type PlayerRow } from "../../server/db.ts";
@@ -160,6 +161,35 @@ export default async (req: Request, context: Context) => {
       WHERE id = ${targetId} AND room_code = ${code}
     `;
     return jsonResponse({ ok: true });
+  }
+
+  if (action === "randomize_hunters") {
+    if (!isHost) return errorResponse("ホストのみランダム選出できます", 403);
+    if (room.status !== "lobby") {
+      return errorResponse("ロビーでのみ実行できます", 409);
+    }
+    const allPlayers = await db.sql<PlayerRow>`
+      SELECT * FROM players WHERE room_code = ${code}
+    `;
+    if (allPlayers.length < 2) {
+      return errorResponse("ランダム選出には2人以上の参加者が必要です", 400);
+    }
+    const maxHunters = allPlayers.length - 1;
+    const hunterCount = Math.round(clampNumber(body.hunterCount, 1, maxHunters, 1));
+    const shuffled = [...allPlayers];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = crypto.randomInt(0, i + 1);
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    const hunterIds = new Set(shuffled.slice(0, hunterCount).map((p) => p.id));
+    for (const p of allPlayers) {
+      const role = hunterIds.has(p.id) ? "hunter" : "runner";
+      await db.sql`UPDATE players SET role = ${role} WHERE id = ${p.id}`;
+    }
+    const hunterNames = allPlayers
+      .filter((p) => hunterIds.has(p.id))
+      .map((p) => p.name);
+    return jsonResponse({ ok: true, hunterNames });
   }
 
   if (action === "add_bot") {

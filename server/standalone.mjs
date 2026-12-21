@@ -714,6 +714,29 @@ async function handleApi(req, res, pathname) {
       return sendJson(res, { ok: true });
     }
 
+    if (action === "randomize_hunters") {
+      if (!isHost) return sendJson(res, { error: "ホストのみランダム選出できます" }, 403);
+      if (room.status !== "lobby") return sendJson(res, { error: "ロビーでのみ実行できます" }, 409);
+      if (room.players.length < 2) {
+        return sendJson(res, { error: "ランダム選出には2人以上の参加者が必要です" }, 400);
+      }
+      const maxHunters = room.players.length - 1;
+      const hunterCount = Math.round(clampNumber(body.hunterCount, 1, maxHunters, 1));
+      const shuffled = [...room.players];
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = crypto.randomInt(0, i + 1);
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+      const hunterIds = new Set(shuffled.slice(0, hunterCount).map((p) => p.id));
+      for (const p of room.players) {
+        p.role = hunterIds.has(p.id) ? "hunter" : "runner";
+      }
+      const hunterNames = room.players
+        .filter((p) => p.role === "hunter")
+        .map((p) => p.name);
+      return sendJson(res, { ok: true, hunterNames });
+    }
+
     if (action === "add_bot") {
       if (!isHost) return sendJson(res, { error: "ホストのみボットを追加できます" }, 403);
       const existingBots = room.players.filter((p) => p.isBot);

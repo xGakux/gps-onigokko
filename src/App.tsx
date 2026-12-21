@@ -227,11 +227,11 @@ export function App() {
   const runAction = async (
     actionPayload: Parameters<typeof sendRoomAction>[1]
   ) => {
-    if (!session) return;
+    if (!session) return null;
     setBusy(true);
     setError(null);
     try {
-      await sendRoomAction(session, actionPayload);
+      const res = await sendRoomAction(session, actionPayload);
       if (actionPayload.action === "leave") {
         saveSession(null);
         setSession(null);
@@ -242,8 +242,10 @@ export function App() {
       } else {
         await performSync(session);
       }
+      return res;
     } catch (err) {
       setError(err instanceof Error ? err.message : "操作に失敗しました");
+      return null;
     } finally {
       setBusy(false);
     }
@@ -334,21 +336,31 @@ export function App() {
         onRequestGps={requestNow}
         busy={busy}
         error={error}
-        onUpdateSettings={(patch: Partial<RoomSettings>) => {
+        onUpdateSettings={async (patch: Partial<RoomSettings>) => {
           if (patch.centerLat !== undefined) {
             autoCenteredRoomRef.current = sync.room.code;
           }
-          return runAction({ action: "update_settings", ...patch });
+          await runAction({ action: "update_settings", ...patch });
         }}
-        onSetRole={(targetPlayerId: string, role: PlayerRole) =>
-          runAction({ action: "set_role", targetPlayerId, role })
-        }
-        onAddBot={(role: PlayerRole) => runAction({ action: "add_bot", role })}
-        onRemoveBot={(targetPlayerId: string) =>
-          runAction({ action: "remove_bot", targetPlayerId })
-        }
-        onStartGame={() => runAction({ action: "start_game" })}
-        onLeave={() => runAction({ action: "leave" })}
+        onSetRole={async (targetPlayerId: string, role: PlayerRole) => {
+          await runAction({ action: "set_role", targetPlayerId, role });
+        }}
+        onRandomizeHunters={async (hunterCount: number) => {
+          const res = await runAction({ action: "randomize_hunters", hunterCount });
+          return res?.hunterNames ?? [];
+        }}
+        onAddBot={async (role: PlayerRole) => {
+          await runAction({ action: "add_bot", role });
+        }}
+        onRemoveBot={async (targetPlayerId: string) => {
+          await runAction({ action: "remove_bot", targetPlayerId });
+        }}
+        onStartGame={async () => {
+          await runAction({ action: "start_game" });
+        }}
+        onLeave={async () => {
+          await runAction({ action: "leave" });
+        }}
       />
     );
   }
@@ -365,9 +377,13 @@ export function App() {
         onVirtualTap={handleVirtualTap}
         gpsError={position.error}
         onCapture={handleCapture}
-        onSelfCapture={() => runAction({ action: "self_capture" })}
+        onSelfCapture={async () => {
+          await runAction({ action: "self_capture" });
+        }}
         onSendCallout={handleSendCallout}
-        onEndGame={() => runAction({ action: "end_game" })}
+        onEndGame={async () => {
+          await runAction({ action: "end_game" });
+        }}
       />
     );
   }
@@ -376,8 +392,12 @@ export function App() {
     <ResultScreen
       sync={sync}
       busy={busy}
-      onResetLobby={() => runAction({ action: "reset_lobby" })}
-      onLeave={() => runAction({ action: "leave" })}
+      onResetLobby={async () => {
+        await runAction({ action: "reset_lobby" });
+      }}
+      onLeave={async () => {
+        await runAction({ action: "leave" });
+      }}
     />
   );
 }

@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   Crosshair,
+  Dices,
   LogOut,
   Map as MapIcon,
   Play,
@@ -31,6 +32,7 @@ interface LobbyScreenProps {
   error: string | null;
   onUpdateSettings: (patch: Partial<RoomSettings>) => Promise<void>;
   onSetRole: (targetPlayerId: string, role: PlayerRole) => Promise<void>;
+  onRandomizeHunters: (hunterCount: number) => Promise<string[]>;
   onAddBot: (role: PlayerRole) => Promise<void>;
   onRemoveBot: (botId: string) => Promise<void>;
   onStartGame: () => Promise<void>;
@@ -47,6 +49,7 @@ export function LobbyScreen({
   error,
   onUpdateSettings,
   onSetRole,
+  onRandomizeHunters,
   onAddBot,
   onRemoveBot,
   onStartGame,
@@ -60,6 +63,8 @@ export function LobbyScreen({
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
   const [showSettings, setShowSettings] = useState(true);
   const [recenterSignal, setRecenterSignal] = useState(0);
+  const [randomHunterCount, setRandomHunterCount] = useState(1);
+  const [randomResultText, setRandomResultText] = useState<string | null>(null);
 
   const inviteUrl =
     typeof window !== "undefined"
@@ -238,7 +243,7 @@ export function LobbyScreen({
           <div>
             <strong>参加者 ({players.length}人)</strong>
             <small>
-              👹 鬼 {huntersCount}人 / 🏃 逃走者 {runnersCount}人
+              👹 鬼 {huntersCount}人 / 🏃 逃走者 {runnersCount}人（ボタンで手動切替OK）
             </small>
           </div>
           {isHost && (
@@ -262,6 +267,50 @@ export function LobbyScreen({
             </div>
           )}
         </div>
+
+        {isHost && (
+          <div className="random-oni-bar">
+            <div className="random-oni-counts">
+              <span className="muted">鬼の人数</span>
+              {[1, 2, 3].map((cnt) => {
+                const disabledCount = players.length >= 2 && cnt >= players.length;
+                return (
+                  <button
+                    key={cnt}
+                    type="button"
+                    disabled={disabledCount}
+                    className={`chip sm ${randomHunterCount === cnt ? "active" : ""}`}
+                    onClick={() => setRandomHunterCount(cnt)}
+                  >
+                    {cnt}人
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              className="btn-random-oni"
+              disabled={busy || players.length < 2}
+              onClick={async () => {
+                const safeCount = Math.min(
+                  randomHunterCount,
+                  Math.max(1, players.length - 1)
+                );
+                const chosen = await onRandomizeHunters(safeCount);
+                if (chosen.length > 0) {
+                  setRandomResultText(`🎲 鬼が決定しました：${chosen.join("・")}`);
+                  window.setTimeout(() => setRandomResultText(null), 4500);
+                }
+              }}
+            >
+              <Dices size={16} /> 鬼をランダム決定
+            </button>
+          </div>
+        )}
+
+        {randomResultText && (
+          <div className="inline-toast random-toast">{randomResultText}</div>
+        )}
 
         <div className="player-list">
           {players.map((p) => {

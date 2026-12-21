@@ -147,6 +147,7 @@ export async function sendRoomAction(
   payload:
     | ({ action: "update_settings" } & Partial<RoomSettings>)
     | { action: "set_role"; targetPlayerId?: string; role: PlayerRole }
+    | { action: "randomize_hunters"; hunterCount: number }
     | { action: "add_bot"; role: PlayerRole }
     | { action: "remove_bot"; targetPlayerId: string }
     | { action: "start_game" }
@@ -154,8 +155,8 @@ export async function sendRoomAction(
     | { action: "reset_lobby" }
     | { action: "self_capture" }
     | { action: "leave" }
-): Promise<{ ok: boolean }> {
-  return requestJson<{ ok: boolean }>(
+): Promise<{ ok: boolean; hunterNames?: string[] }> {
+  return requestJson<{ ok: boolean; hunterNames?: string[] }>(
     `/api/rooms/${encodeURIComponent(creds.roomCode)}/action`,
     {
       token: creds.token,

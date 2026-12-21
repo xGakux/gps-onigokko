@@ -535,6 +535,51 @@ input {
   font-weight: 600;
 }
 
+.chip.sm {
+  padding: 4px 9px;
+  font-size: 12px;
+}
+.random-oni-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: rgba(255, 59, 92, 0.08);
+  border: 1px solid rgba(255, 59, 92, 0.28);
+}
+.random-oni-counts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.btn-random-oni {
+  border: none;
+  border-radius: 10px;
+  padding: 8px 13px;
+  background: linear-gradient(135deg, #ff3b5c, #e11d48);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.btn-random-oni:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.btn-random-oni:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.random-toast {
+  margin-bottom: 10px;
+}
+
 .player-list {
   display: flex;
   flex-direction: column;
