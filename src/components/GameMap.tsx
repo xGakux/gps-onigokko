@@ -28,8 +28,22 @@ function escapeHtml(text: string): string {
     .replaceAll("'", "&#39;");
 }
 
-const OSM_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-const OSM_ATTRIBUTION = "&copy; OpenStreetMap contributors";
+const TILE_CONFIG: Record<
+  MapTheme,
+  { url: string; attribution: string; maxZoom: number; subdomains?: string }
+> = {
+  outdoor: {
+    url: "https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png",
+    attribution: "&copy; 国土地理院",
+    maxZoom: 18,
+  },
+  dark: {
+    url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
+    attribution: "&copy; OpenStreetMap &copy; CARTO",
+    maxZoom: 19,
+    subdomains: "abcd",
+  },
+};
 
 export function GameMap({
   mode,
@@ -45,6 +59,8 @@ export function GameMap({
 }: GameMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const tileRef = useRef<L.TileLayer | null>(null);
+  const activeThemeRef = useRef<MapTheme | null>(null);
   const safeCircleRef = useRef<L.Circle | null>(null);
   const minCircleRef = useRef<L.Circle | null>(null);
   const captureCircleRef = useRef<L.Circle | null>(null);
@@ -56,7 +72,7 @@ export function GameMap({
 
   onMapTapRef.current = onMapTap;
 
-  // Initialize Leaflet map once with reliable OpenStreetMap tiles (dark mode uses instant CSS filter on tile pane)
+  // Initialize Leaflet map once (no CSS filters on tiles so iOS Safari never renders blank)
   useEffect(() => {
     const el = containerRef.current;
     if (!el || mapRef.current) return;
@@ -68,10 +84,13 @@ export function GameMap({
       attributionControl: true,
     });
 
-    L.tileLayer(OSM_TILE_URL, {
-      attribution: OSM_ATTRIBUTION,
-      maxZoom: 19,
+    const cfg = TILE_CONFIG[mapTheme];
+    tileRef.current = L.tileLayer(cfg.url, {
+      attribution: cfg.attribution,
+      maxZoom: cfg.maxZoom,
+      subdomains: cfg.subdomains ?? "abc",
     }).addTo(map);
+    activeThemeRef.current = mapTheme;
 
     minCircleRef.current = L.circle([room.centerLat, room.centerLng], {
       radius: room.minRadiusM,
@@ -119,10 +138,13 @@ export function GameMap({
     });
 
     mapRef.current = map;
+    window.setTimeout(() => map.invalidateSize(), 150);
 
     return () => {
       map.remove();
       mapRef.current = null;
+      tileRef.current = null;
+      activeThemeRef.current = null;
       safeCircleRef.current = null;
       minCircleRef.current = null;
       captureCircleRef.current = null;
@@ -132,6 +154,22 @@ export function GameMap({
       lastFittedRef.current = null;
     };
   }, []);
+
+  // Swap tile layer cleanly only when theme actually changes
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || activeThemeRef.current === mapTheme) return;
+    if (tileRef.current) {
+      map.removeLayer(tileRef.current);
+    }
+    const cfg = TILE_CONFIG[mapTheme];
+    tileRef.current = L.tileLayer(cfg.url, {
+      attribution: cfg.attribution,
+      maxZoom: cfg.maxZoom,
+      subdomains: cfg.subdomains ?? "abc",
+    }).addTo(map);
+    activeThemeRef.current = mapTheme;
+  }, [mapTheme]);
 
   // Update zone circles & auto-refit when center or radius changes significantly in lobby
   useEffect(() => {

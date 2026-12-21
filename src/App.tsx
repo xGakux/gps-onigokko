@@ -42,7 +42,7 @@ export function App() {
   );
   const [sync, setSync] = useState<SyncResponse | null>(null);
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
-  const [mapTheme, setMapTheme] = useState<MapTheme>("dark");
+  const [mapTheme, setMapTheme] = useState<MapTheme>("outdoor");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [initialJoinCode] = useState<string>(() => getRoomCodeFromUrl());

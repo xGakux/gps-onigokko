@@ -759,9 +759,6 @@ input {
 .game-map-canvas.map-theme-outdoor {
   background: #e5e7eb;
 }
-.game-map-canvas.map-theme-dark .leaflet-tile-pane {
-  filter: invert(100%) hue-rotate(180deg) brightness(93%) contrast(92%) saturate(85%);
-}
 .game-map-canvas.cursor-crosshair {
   cursor: crosshair;
 }
