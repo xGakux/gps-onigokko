@@ -125,7 +125,11 @@ export function GameScreen({
     (p) => p.role === "runner" && p.status === "alive"
   ).length;
 
-  const capturableTargets = players.filter((p) => p.canCapture);
+  const capturableTargets = players.filter(
+    (p) =>
+      p.canCapture &&
+      (p.distanceFromMeM === null || p.distanceFromMeM <= room.captureRadiusM)
+  );
   const presets = getPresetsForRole(me.role);
 
   const handleToggleMute = () => {
@@ -415,7 +419,7 @@ export function GameScreen({
                     🚨 確保する！ {target.name}
                   </span>
                   <span className="capture-dist">
-                    距離 約{target.distanceFromMeM ?? 0}m
+                    約{target.distanceFromMeM ?? 0}m / 設定{room.captureRadiusM}m
                   </span>
                 </button>
               ))

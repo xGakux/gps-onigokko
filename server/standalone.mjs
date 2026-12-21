@@ -998,7 +998,7 @@ async function handleApi(req, res, pathname) {
       return sendJson(res, { error: "GPS位置情報が取得できていません" }, 409);
     }
     const dist = distanceMeters(player.lat, player.lng, target.lat, target.lng);
-    if (dist > room.captureRadiusM + 2) {
+    if (dist > room.captureRadiusM) {
       return sendJson(
         res,
         { error: `対象まで約${Math.round(dist)}m離れています（${room.captureRadiusM}m以内で確保可能）` },
